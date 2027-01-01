@@ -61,14 +61,23 @@
       if (this.#vu?.steps !== steps || this.#vu.n !== n || this.#vu.last !== last) this.#vu = { steps, n, last };
       return this.#vu;
     }
-    // Traits guidés vivants : ils portent g (numéro du trait du modèle) et n (note). Le dernier de chaque g compte seul,
-    // et seulement si les gommes l:1 passées après lui en ont effacé moins de la moitié.
+    // Les traits du modèle déjà faits. Un trait guidé porte g, son numéro dans le modèle ; il peut se faire en plusieurs morceaux, et
+    // celui qui l'achève porte la note n (et m: 1 ; les anciens dessins, faits d'un seul trait, ne l'ont pas). Il redevient à faire si la gomme en a trop enlevé. L'encre, elle, n'est jamais retirée d'office.
+    // guides, facultatif : () => [{ p, u } de chaque trait du modèle], en unités de page (voir couverture), pour mesurer ce qui reste à couvrir.
     lines() {
       const c = this.#cache(); if (c.lines) return c.lines;
       const vis = this.visible(), out = [];
-      vis.forEach((s, i) => { if (s.g !== undefined) out[s.g] = i; });
-      out.forEach((i, g) => { if (partEffacee(vis[i], vis.slice(i + 1).filter(s => s.t === 'gomme' && s.l)) >= 0.5) delete out[g]; else out[g] = vis[i]; });
+      vis.forEach((s, i) => { if (s.n !== undefined) out[s.g] = i; });
+      out.forEach((i, g) => {
+        const reste = this.guides && vis[i].m ? this.suivi(g).part >= RESTE : partEffacee(vis[i], vis.slice(i + 1).filter(s => s.t === 'gomme' && s.l)) < 0.5;
+        if (reste) out[g] = vis[i]; else delete out[g];
+      });
       return c.lines = out;
+    }
+    // Où en est le trait g du modèle : voir couverture().
+    suivi(g) {
+      const c = this.#cache(), vis = this.visible(); c.suivi ||= [];
+      return c.suivi[g] ||= couverture(vis.flatMap((s, i) => s.g === g ? [restant(s, vis.slice(i + 1).filter(s => s.t === 'gomme' && s.l))] : []), this.guides()[g]);
     }
     next(total) { const l = this.lines(); for (let g = 0; g < total; g++) if (!l[g]) return g; return -1; }
     get guided() { return this.lines().filter(Boolean); }
@@ -76,9 +85,9 @@
     // La page et toute l'encre, même dessinée hors de la page. r remplace la page (pour cadrer au plus près).
     bounds(r = { x: 0, y: 0, w: this.w, h: this.h }) {
       const c = this.#cache(), id = [r.x, r.y, r.w, r.h].join(); if (c[id]) return { ...c[id] };
-      let x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h; const live = new Set(this.guided);
+      let x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
       for (const s of this.visible()) {
-        if (s.t === 'gomme' || (s.g !== undefined && !live.has(s))) continue;
+        if (s.t === 'gomme') continue;
         const b = box(s); x0 = min(x0, b.x0); y0 = min(y0, b.y0); x1 = max(x1, b.x1); y1 = max(y1, b.y1);
       }
       return { ...(c[id] = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }) };
@@ -91,9 +100,10 @@
   }
 
   // Part (0..1) de la longueur d'un trait passée sous des gommes.
-  function partEffacee(s, gommes) {
-    if (!gommes.length || !s.p.length) return 0;
-    const q = resample(s.p, 64), n = q.length / 2; let k = 0;
+  function partEffacee(s, gommes) { return gommes.length && s.p.length ? 1 - restant(s, gommes, 64).length / resample(s.p, 64).length : 0; }
+  // Les points d'un trait, régulièrement espacés, sans ceux que des gommes ont effacés.
+  function restant(s, gommes, nb = clamp(ceil(pathLength(s.p) / 2), 2, 500)) {
+    const q = resample(s.p, nb), n = q.length / 2, out = []; if (!gommes.length) return q;
     const touche = (x, y, { p, w }) => {
       const r2 = w * w / 4;
       for (let i = 0; i < p.length; i += 2) {
@@ -104,8 +114,30 @@
       return false;
     };
     const near = gommes.filter(g => { const a = box(g), b = box(s); return a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0; });
-    for (let i = 0; i < n; i++) if (near.some(g => touche(q[2 * i], q[2 * i + 1], g))) k++;
-    return k / n;
+    for (let i = 0; i < n; i++) if (!near.some(g => touche(q[2 * i], q[2 * i + 1], g))) out.push(q[2 * i], q[2 * i + 1]);
+    return out;
+  }
+
+  // Un trait du modèle se fait en un ou plusieurs morceaux. guide = { p, u } : ses points, et la taille d'une unité du modèle (il en fait 100 de côté).
+  // part : ce qui est couvert, de 0 à 1. ou : le premier point qui reste à couvrir, ou null. n : la note sur 100, d'après l'écart moyen
+  // entre l'encre et le guide, dans les deux sens (tout est couvert, rien ne dépasse), donc sans sens de tracé imposé.
+  const FAIT = 0.85, RESTE = 0.7;      // achevé à partir de FAIT ; à refaire si la gomme le ramène sous RESTE
+  const tolerance = ({ p, u }) => clamp(pathLength(p) * 0.15, 2.8 * u, 6.5 * u);      // on passe plus d'écart à un long trait qu'à un détail
+  const ecart = (q, x, y) => { let d = Infinity; for (let i = 0; i < q.length; i += 2) d = min(d, hypot(q[i] - x, q[i + 1] - y)); return d; };
+  function couverture(morceaux, guide) {
+    const { p, u } = guide, g = resample(p, 64), ligne = resample(p, 256), tol = tolerance(guide), encre = morceaux.flat(), long = pathLength(p);
+    let k = 0, manque = 0, hors = 0, ou = null;
+    for (let i = 0; i < g.length; i += 2) { const d = ecart(encre, g[i], g[i + 1]); manque += d; if (d <= tol) k++; else ou ||= [g[i], g[i + 1]]; }
+    for (let i = 0; i < encre.length; i += 2) hors += ecart(ligne, encre[i], encre[i + 1]);
+    let n = encre.length ? 100 - 14 * max(0, max(hors / encre.length, manque / g.length) * 2 / u - 0.1) : 0;
+    const ratio = morceaux.reduce((a, m) => a + pathLength(m), 0) / long; if (long > 20 * u && ratio > 1.6) n *= 1.6 / ratio;      // gribouillage
+    return { part: k * 2 / g.length, ou, n: Math.round(clamp(n, 0, 100)) };
+  }
+  // Ces points suivent-ils le guide, au moins pour moitié ? Sinon c'est un dessin à part, à garder tel quel.
+  function suit(points, guide) {
+    const q = resample(points, 64), ligne = resample(guide.p, 256), tol = tolerance(guide); let k = 0;
+    for (let i = 0; i < q.length; i += 2) if (ecart(ligne, q[i], q[i + 1]) <= tol) k++;
+    return k >= q.length / 4;
   }
 
   // Ajoute un point s'il s'éloigne assez du précédent.
@@ -116,81 +148,103 @@
     return true;
   }
 
-  // Lissage du geste (filtre One Euro) : calme le tremblement quand on va lentement, ne traîne pas quand on va vite.
-  // k : pixels CSS par unité de page. Rend { x, y, v (px/s), dt (ms) }.
-  function Filtre(k) {
-    let o, vx = 0, vy = 0, debut = true;
-    const part = (hz, dt) => 1 / (1 + 1000 / (TAU * hz * dt));
-    return ({ x, y, t }) => {
-      if (!o) { o = { x, y, t, rx: x, ry: y }; return { x, y, v: 0, dt: 0 }; }
-      const dt = Number.isFinite(t - o.t) ? clamp(t - o.t, 4, 60) : 8;
-      const ux = (x - o.rx) * k / dt * 1000, uy = (y - o.ry) * k / dt * 1000, a = debut ? 1 : part(6, dt);
-      vx += (ux - vx) * a; vy += (uy - vy) * a; debut = false;
-      const v = hypot(vx, vy), b = part(4 + 0.05 * max(v, hypot(ux, uy) - 500), dt);
-      o = { x: o.x + (x - o.x) * b, y: o.y + (y - o.y) * b, t, rx: x, ry: y };
-      return { x: o.x, y: o.y, v, dt };
-    };
-  }
+  // Le geste devient s.p (et s.f) : les tremblements de la main sont lissés, pas les formes voulues.
+  // force : 0 (le trait suit le doigt tel quel) à 1. k : pixels CSS par unité de page.
+  // Les positions brutes sont d'abord réparties tous les PAS pixels dans Q. Chaque point est ensuite la moyenne de ses voisins, avec des
+  // poids (deux gaussiennes qui se compensent) qui effacent les ondulations plus courtes que la fenêtre sans rétrécir les courbes. La fenêtre
+  // se resserre où le trait tourne vraiment : petite boucle, écriture. Le trait passe toujours par les vrais
+  // coins, écrits deux fois dans s.p : rien n'est adouci à travers eux. Près du doigt, le trait reste provisoire ; les sur premiers points de s, non.
+  const PAS = 1.5, LARGE = 3.6, BRAS = 14;
+  function Saisie(s, k, force = 0.6) {
+    const b = rendu(s), h = PAS / k, large = s.t === 'gomme' ? 0 : 32 * force / PAS, net = large > 0;      // large : écart-type de la fenêtre, en pas
+    const marge = ceil(LARGE * large) + 2 * BRAS + 2, debut = s.p || []; let Q = [], coins = [0], fixe = 0, pris = 0, tip, v = 0, f = b.f === 'vitesse' ? 0.8 : 1, vus = 0;
+    s.p = []; if (b.f) s.f = []; else delete s.f;
+    const rond2 = x => Math.round(x * 100) / 100;
+    function ecris({ x, y, f }) { s.p.push(rond2(x), rond2(y)); if (b.f) s.f.push(rond2(f)); }
 
-  // Le geste devient s.p (et s.f) : des positions lissées, sauf aux vrais coins, où le point touché par le doigt est remis à sa place
-  // et écrit deux fois. Ce doublon coupe la courbe en deux : rien n'est adouci à travers lui. k : pixels CSS par unité de page.
-  function Saisie(s, k) {
-    const b = rendu(s), dmin = clamp(1.2 / k, 0.05, 3), bras = 7 / k, net = s.t !== 'gomme'; s.p ||= [];
-    let filtre = Filtre(k), f = b.f === 'vitesse' ? 0.8 : 1, R = [];      // R : les dernières positions brutes { pt, l (longueur), n (points de s avant elle), f }
-    if (b.f) s.f = Array.from({ length: s.p.length / 2 }, (_, i) => s.f?.[i] ?? f); else delete s.f;
-    for (let i = 0; i < s.p.length; i += 2) filtre({ x: s.p[i], y: s.p[i + 1], t: undefined });
-    const ecart = (x, y) => { const p = s.p, n = p.length; return n ? hypot(x - p[n - 2], y - p[n - 1]) : Infinity; };
-    function ajoute(x, y, d) {
-      if (ecart(x, y) < d) return;
-      s.p.push(Math.round(x * 100) / 100, Math.round(y * 100) / 100); if (b.f) s.f.push(Math.round(f * 100) / 100);
-    }
-    function pose(pt) {
-      const q = filtre(pt), debut = s.p.length <= 2;
-      if (b.f) {
-        const stylet = pt.type === 'pen' && pt.pressure > 0;
-        const but = stylet ? (b.f === 'vitesse' ? 0.2 + 1.05 * pt.pressure ** 0.8 : 0.55 + 0.6 * pt.pressure) : b.f === 'vitesse' ? 1.15 - 0.75 * min(1, q.v / 1500) : 1;
-        f += (but - f) * (stylet && debut ? 1 : 1 - Math.exp(-max(q.dt, 4) / (stylet ? 25 : 60)));
-        if (stylet && s.f.length === 1) s.f[0] = Math.round(f * 100) / 100;
-      }
-      ajoute(q.x, q.y, dmin);
-    }
-    const loin = (i, j) => hypot(R[i].pt.x - R[j].pt.x, R[i].pt.y - R[j].pt.y);
-    const angle = (i, j, u, v) => { const a = R[i].pt, c = R[j].pt, e = R[u].pt, g = R[v].pt, x = c.x - a.x, y = c.y - a.y, X = g.x - e.x, Y = g.y - e.y; return Math.abs(Math.atan2(x * Y - y * X, x * X + y * Y)); };
-    const voisin = (j, sens) => { let i = j + sens; while (i >= 0 && i < R.length && loin(i, j) < bras) i += sens; return i; };
-    // Un coin : plus de 55° d'un coup, entre deux bouts presque droits. Une petite boucle, elle, tourne partout.
-    function coin() {
-      const fin = R.length - 1;
-      for (let j = fin - 2; j > 0; j--) {
-        const b = voisin(j, 1); if (b >= fin) continue;
-        const c = voisin(b, 1); if (c > fin) continue;
-        if (c < fin) break;                                            // déjà vu au point précédent
-        const a = voisin(j, -1); if (a < 0) break;
-        const z = voisin(a, -1), vire = angle(a, j, j, b); if (vire < 0.95 || angle(j, b, b, c) + (z < 0 ? 0 : angle(z, a, a, j)) > vire / 2.5) continue;
-        // La pointe : la position la plus écartée de la corde.
-        const A = R[a].pt, B = R[b].pt; let best = j, h = 0;
-        for (let i = a + 1; i < b; i++) { const { x, y } = R[i].pt, d = Math.abs((x - A.x) * (B.y - A.y) - (y - A.y) * (B.x - A.x)); if (d > h) { h = d; best = i; } }
-        return best;
-      }
-      return -1;
+    function largeur(pt) {
+      const dt = tip && Number.isFinite(pt.t - tip.t) ? clamp(pt.t - tip.t, 4, 60) : 8, stylet = pt.type === 'pen' && pt.pressure > 0;
+      if (tip) v += (hypot(pt.x - tip.x, pt.y - tip.y) * k / dt * 1000 - v) * (1 - Math.exp(-dt / 30));
+      const but = stylet ? (b.f === 'vitesse' ? 0.2 + 1.05 * pt.pressure ** 0.8 : 0.55 + 0.6 * pt.pressure) : b.f === 'vitesse' ? 1.15 - 0.75 * min(1, v / 1500) : 1;
+      f += (but - f) * (stylet && Q.length < 2 ? 1 : 1 - Math.exp(-dt / (stylet ? 25 : 60)));
     }
     function prend(pt) {
-      const a = R.at(-1), l = a ? a.l + hypot(pt.x - a.pt.x, pt.y - a.pt.y) : 0;
-      if (net && (!a || l - a.l > 0.4 / k)) R.push({ pt, l, n: s.p.length / 2, f });
-      pose(pt);
+      if (b.f) largeur(pt);
+      if (!Q.length) Q.push({ x: pt.x, y: pt.y, f });
+      for (let a = Q.at(-1), d; (d = hypot(pt.x - a.x, pt.y - a.y)) >= h;) { const r = h / d; Q.push(a = { x: a.x + (pt.x - a.x) * r, y: a.y + (pt.y - a.y) * r, f: a.f + (f - a.f) * r }); }
+      tip = { x: pt.x, y: pt.y, t: pt.t, f };
     }
-    return {
-      ajoute, ecart,
-      prend(pt) {
-        const n = R.length; prend(pt); if (!net || R.length === n) return;
-        const j = coin();
-        if (j > 0) {
-          const [c, ...suite] = R.slice(j), { x, y } = c.pt; s.p.length = 2 * c.n; f = c.f; if (b.f) s.f.length = c.n;
-          filtre = Filtre(k); filtre(c.pt); ajoute(x, y, 0); ajoute(x, y, 0); R = [{ ...c, n: s.p.length / 2 }]; for (const q of suite) prend(q.pt);
-        }
-        while (R.length > 6 && R.at(-1).l - R[1].l > 5 * bras) R.shift();
-      },
-      get sur() { return net && R.length ? max(1, R[0].n) : s.p.length / 2; }   // les premiers points de s, que plus aucun coin ne déplacera
-    };
+
+    // Un vrai coin : le trait, à peine lissé, tourne de plus de 50° d'un coup, entre deux bras presque droits. Un petit rond tourne partout.
+    const moyenne = i => { let x = 0, y = 0; for (let j = -2; j <= 2; j++) { x += Q[i + j].x; y += Q[i + j].y; } return [x / 5, y / 5]; };
+    const cap = (i, j) => { const a = moyenne(i), c = moyenne(j); return Math.atan2(c[1] - a[1], c[0] - a[0]); };
+    const tour = (a, b) => { const d = b - a; return d - Math.round(d / TAU) * TAU; };
+    function cherche() {
+      for (let i = max(vus, coins.at(-1) + BRAS + 3); i + BRAS + 2 < Q.length; i++) {
+        vus = i; const sec = Math.abs(tour(cap(i - 4, i - 1), cap(i + 1, i + 4))); if (sec < 0.6) continue;
+        const vire = i => Math.abs(tour(cap(i - 6, i - 1), cap(i + 1, i + 6)));
+        if (vire(i) < 0.9 || vire(i) < vire(i - 1) || vire(i) < vire(i + 1)) continue;
+        const avant = cap(i - BRAS, i - 8), pres = cap(i - 8, i - 3), apres = cap(i + 3, i + 8), loin = cap(i + 8, i + BRAS), total = Math.abs(tour(pres, apres));
+        if (total < 0.87 || sec < total * 0.7 || Math.abs(tour(avant, pres)) + Math.abs(tour(apres, loin)) > total * 0.45) continue;
+        // La pointe : la position la plus écartée de la corde.
+        const A = Q[i - 6], B = Q[i + 6]; let best = i, e = -1;
+        for (let j = i - 5; j < i + 6; j++) { const d = Math.abs((Q[j].x - A.x) * (B.y - A.y) - (Q[j].y - A.y) * (B.x - A.x)); if (d > e) { e = d; best = j; } }
+        coins.push(best); vus = best + BRAS;
+      }
+    }
+
+    // La direction du trait à chaque position de Q, sans sauter d'un tour à l'autre, et sa pente autour de i : combien il tourne vraiment.
+    // C'est une droite ajustée sur m pas de chaque côté : un tremblement s'y annule, pas une boucle. Rend [courbure par pas, direction en i].
+    const H = [];
+    function dirige() { for (let i = H.length; i + 4 < Q.length; i++) { const d = i < 4 ? 0 : cap(i - 2, i + 2); H[i] = i < 5 ? d : H[i - 1] + tour(H[i - 1], d); } }
+    function tendance(i, m, a, c) {
+      const lo = max(4, a + 3, i - m), hi = min(H.length - 1, c - 3, i + m), n = hi - lo + 1; if (n < 4) return null;
+      const mi = (lo + hi) / 2; let moy = 0, k = 0, z = 0; for (let j = lo; j <= hi; j++) moy += H[j] / n;
+      for (let j = lo; j <= hi; j++) { k += (j - mi) * (H[j] - moy); z += (j - mi) ** 2; }
+      return [k / z, moy + k / z * (i - mi)];
+    }
+    // Le point i, lissé, dans le morceau [a, c] entre deux coins ou bouts. Au-delà d'un coin, le trait est prolongé par symétrie autour de lui :
+    // il y passe donc exactement. Au-delà d'un bout qui tourne, il est prolongé en miroir, dans sa direction : une petite boucle reste ronde.
+    function lisse(i, a, c, N, caps) {
+      const P = Q[i], coin = e => e > 0 && e < N; if (!net || !i || c - a < 4 || ((i === a || i === c) && coin(i))) return P;
+      const at = j => {
+        if (j >= a && j <= c) return Q[j];
+        const e = j < a ? a : c, E = Q[e], m = Q[clamp(2 * e - j, a, c)], x = m.x - E.x, y = m.y - E.y, T = caps[e] ??= coin(e) ? [] : direction(e, a, c);
+        const q = { x: E.x - x, y: E.y - y, f: E.f }; if (!T.length) return q;
+        const l = 2 * (x * T[0] + y * T[1]); q.x += (2 * x - l * T[0]) * T[2]; q.y += (2 * y - l * T[1]) * T[2]; return q;
+      };
+      // De près, un tremblement ressemble à un virage : on n'y croit que s'il est franc.
+      const virage = max(1e-6, ...[[ceil(large), 0], [14, 0.06], [7, 0.13]].map(([m, seuil]) => { const k = Math.abs(tendance(i, m, a, c)?.[0] || 0); return k * (seuil ? pente(seuil, 1.6 * seuil, k) : 1); }));
+      const e = min(large, (c - a) / 3, 0.5 / virage), n = ceil(LARGE * e); if (e < 0.5) return P;
+      let x = 0, y = 0, z = 0, t = 0;
+      for (let j = -n; j <= n; j++) { const q = at(i + j), u = j * j / (2 * e * e), g = 2 * Math.exp(-u) - Math.exp(-u / 2) / Math.SQRT2; x += g * q.x; y += g * q.y; z += g * q.f; t += g; }
+      return { x: x / t, y: y / t, f: clamp(z / t, 0.1, 1.3) };
+    }
+    function direction(e, a, c) {
+      const k = tendance(e, 12, a, c)?.[0] || 0, d = tendance(e, clamp(Math.round(0.8 / Math.abs(k || 1e-6)), 6, ceil(large) + 3), a, c);
+      return d ? [Math.cos(d[1]), Math.sin(d[1]), pente(0.02, 0.07, Math.abs(k))] : [];
+    }
+
+    // Réécrit la fin de s.p : ce qui est assez loin du doigt est fixé, le reste est provisoire.
+    function refais() {
+      if (!Q.length) return;
+      if (net) { cherche(); dirige(); }
+      s.p.length = 2 * fixe; if (b.f) s.f.length = fixe;
+      const fin = Q.length, traine = hypot(tip.x - Q[fin - 1].x, tip.y - Q[fin - 1].y) > 0.05 * h;
+      if (traine) Q.push(tip);
+      const N = Q.length - 1, C = [...coins.slice(1), N], caps = {}; let a = coins.findLast(c => c <= pris) ?? 0;
+      for (let i = pris, j = C.findIndex(c => c >= i); i <= N;) {
+        while (C[j] < i) a = C[j++];
+        const c = C[j], coin = i === c && c < N; ecris(lisse(i, a, c, N, caps)); if (coin) { ecris(Q[i]); a = c; j++; }
+        const suivant = i >= N ? N + 1 : min(i + 2, C[j]);
+        if (suivant < N - marge) { pris = suivant; fixe = s.p.length / 2; }
+        i = suivant;
+      }
+      if (traine) Q.pop();
+    }
+    for (let i = 0; i < debut.length; i += 2) prend({ x: debut[i], y: debut[i + 1] });
+    refais();
+    return { prend, refais, get sur() { return max(1, fixe); } };
   }
 
   // Le trait en courbe : lissée, puis réduite aux échantillons { x, y, f, l (longueur) } utiles à l'œil.
@@ -198,7 +252,7 @@
   // La largeur f, arrondie dans les données, est adoucie au fil du trait. tol : écart permis en pixels, k : pixels par unité, pas : distance maximale entre échantillons.
   class Courbe {
     constructor(s, k, tol, pas) { this.s = s; this.doux = s.w * 0.35; this.tol = tol / k; this.pas = pas; this.out = []; this.n = 0; this.avance = s.t === 'gomme' ? 1 : 3; }
-    brut(i) { const { p, f } = this.s; return 2 * i < p.length ? { x: p[2 * i], y: p[2 * i + 1], f: f?.[i] ?? 1 } : { ...this.tip, f: f?.at(-1) ?? 1 }; }
+    brut(i) { const { p, f } = this.s; return { x: p[2 * i], y: p[2 * i + 1], f: f?.[i] ?? 1 }; }
     // Le point i parmi n, adouci par ses voisins quand ils sont serrés par rapport à la largeur : un trait épais trahit le moindre tremblement.
     at(i, n) {
       const P = this.brut(i), m = min(2, i, n - 1 - i), w = this.s.w; if (m < 1 || this.avance === 1) return P;
@@ -243,8 +297,8 @@
       if (!this.n && n) { const a = this.brut(0); this.out.push({ ...a, l: 0 }); this.e = { ...a, l: 0, q: this.out[0] }; this.n = 1; }
       for (; this.n + this.avance < n; this.n++) this.bout(this.e, this.out, this.n, n);
     }
-    tail(n, tip) {
-      const out = [], e = { ...this.e }; this.tip = tip; if (tip) n++;
+    tail(n) {
+      const out = [], e = { ...this.e };
       for (let i = this.n; i < n; i++) this.bout(e, out, i, n);
       if (e.l) out.push(e.q);
       return out;
@@ -526,15 +580,15 @@
   }
 
   const horsChamp = (s, m, W, H) => { const b = box(s); return b.x1 * m.k + m.x < 0 || b.y1 * m.k + m.y < 0 || b.x0 * m.k + m.x > W || b.y0 * m.k + m.y > H; };
-  // Repeint une couche : 'ink' (coloriage) ou 'lines' (traits guidés vivants).
+  // Repeint une couche : 'ink' (coloriage) ou 'lines' (traits guidés).
   function paint(ctx, drawing, m, which) {
-    const W = ctx.canvas.width, H = ctx.canvas.height, ink = which !== 'lines', live = ink ? null : new Set(drawing.guided);
+    const W = ctx.canvas.width, H = ctx.canvas.height, ink = which !== 'lines';
     ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.setTransform(m.k, 0, 0, m.k, m.x, m.y);
     let vide = true;
     for (const s of drawing.visible()) {
       const gomme = s.t === 'gomme';
-      if (gomme ? vide || !(ink || s.l) : ink ? s.g !== undefined : !live.has(s)) continue;
+      if (gomme ? vide || !(ink || s.l) : ink === (s.g !== undefined)) continue;
       if (!horsChamp(s, m, W, H)) { drawStroke(ctx, s); vide = false; }
     }
     ctx.restore();
@@ -568,7 +622,7 @@
 
   // Le trait en cours. Les parties stables s'ajoutent une fois pour toutes ; seul le bout provisoire est refait, dans son petit rectangle.
   function createLive({ ink, lines, live }) {
-    let s, m, b, C, saisie, tip, raf = 0, faits, F, teinte, dernier, css, bec, copie, copier, dessus, pret;
+    let s, m, b, C, saisie, raf = 0, faits, F, teinte, dernier, css, bec, copie, copier, dessus, pret;
     const tuiles = new Tuiles(), g2 = cv => { const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; return g; };
     const cadre = (T, r) => {      // rectangle en pixels entiers autour d'échantillons, dans le canvas
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const a of T) { x0 = min(x0, a.x); x1 = max(x1, a.x); y0 = min(y0, a.y); y1 = max(y1, a.y); }
@@ -576,12 +630,12 @@
       return { x: X, y: Y, w: clamp(ceil((x1 + r) * m.k + m.x) + 2, 0, live.width) - X, h: clamp(ceil((y1 + r) * m.k + m.y) + 2, 0, live.height) - Y };
     };
 
-    // loupe : le trait sera montré par peek(). La gomme garde alors une copie de ce qu'elle va effacer. haut : le trait passe au-dessus de lines.
-    function begin(step, vue, loupe, haut) {
+    // force : le lissage, de 0 à 1. loupe : le trait sera montré par peek(). La gomme garde alors une copie de ce qu'elle va effacer. haut : le trait passe au-dessus de lines.
+    function begin(step, vue, { loupe, haut, force } = {}) {
       if (s) cancel();
       s = step; m = { ...vue }; b = rendu(s); pret = null; dessus = !!haut;
       css = m.k * (live.clientWidth || live.width) / live.width;      // px CSS par unité
-      saisie = Saisie(s, css); tip = null; faits = 0; C = courbe(s, m.k);
+      saisie = Saisie(s, css, force); faits = 0; C = courbe(s, m.k);
       dernier = bec = null; tuiles.reset(); copier = !!loupe && s.t === 'gomme';
       if (copier) {
         copie ||= document.createElement('canvas'); if (copie.width !== ink.width || copie.height !== ink.height) { copie.width = ink.width; copie.height = ink.height; }
@@ -598,15 +652,15 @@
 
     function extend(points) {
       if (!s) return;
-      for (const pt of points) { saisie.prend(pt); tip = { x: pt.x, y: pt.y }; }
+      for (const pt of points) saisie.prend(pt);
       plan();
     }
 
     function image() {
-      raf = 0; if (!s?.p.length) return;
+      raf = 0; if (!s) return; saisie.refais(); if (!s.p.length) return;
       const n = s.p.length / 2; C.grow(saisie.sur);
       if (s.t === 'gomme') return efface();
-      const bout = C.tail(n, tip && saisie.ecart(tip.x, tip.y) > 0.01 ? tip : null);
+      const bout = C.tail(n);
       if (b.champ) champDirect(bout); else direct(bout);
     }
 
@@ -701,7 +755,7 @@
     function stop() { cancelAnimationFrame(raf); raf = 0; if (s && s.t !== 'gomme') { net(); live.style.opacity = ''; } s = null; dernier = null; }
     function end() {
       if (!s) return null;
-      if (tip) { saisie.ajoute(tip.x, tip.y, 0.3 / css); tip = null; }
+      saisie.refais();
       if (s.t === 'gomme' && s.p.length) { C.grow(s.p.length / 2); efface(); }
       if (b.champ && s.p.length) { const n = s.p.length / 2; C.grow(n); acheve(C.tail(n)); pret = s; }
       const r = s; stop(); return r.p.length ? r : null;
@@ -732,29 +786,8 @@
     return out;
   }
 
-  // Note sur 100 : écart moyen entre le trait et son guide, dans le repère 100×100 du modèle.
-  // Mesuré dans les deux sens (tout le guide est couvert, rien ne dépasse), donc sans sens de tracé imposé.
-  const PASS = 40;
-  function score(user, guide) {
-    const pts = p => [resample(p, 64), resample(p, 256)];          // points mesurés, ligne de référence
-    const [a, A] = pts(user), [b, B] = pts(guide);
-    const gap = (p, q) => {
-      let sum = 0;
-      for (let i = 0; i < p.length; i += 2) {
-        let best = Infinity;
-        for (let j = 0; j < q.length; j += 2) best = Math.min(best, Math.hypot(p[i] - q[j], p[i + 1] - q[j + 1]));
-        sum += best;
-      }
-      return sum / (p.length / 2);
-    };
-    const lg = pathLength(guide), ratio = pathLength(user) / lg;
-    let n = 100 - 14 * Math.max(0, Math.max(gap(a, B), gap(b, A)) - 0.1);
-    if (lg > 20 && ratio < 0.7) n *= ratio / 0.7;     // trait incomplet (un petit rond peut n'être qu'un point)
-    if (lg > 20 && ratio > 1.6) n *= 1.6 / ratio;     // gribouillage
-    return Math.round(Math.min(100, Math.max(0, n)));
-  }
   const stars = n => n >= 85 ? 3 : n >= 65 ? 2 : 1;
 
-  const api = { score, stars, PASS, resample, Drawing, drawStroke, extendStroke, fit, BRUSHES, paint, horsChamp, createLive, Filtre, Saisie, Courbe, arcenciel };
+  const api = { couverture, suit, FAIT, stars, resample, Drawing, drawStroke, extendStroke, fit, BRUSHES, paint, horsChamp, box, createLive, Saisie, Courbe, arcenciel };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);

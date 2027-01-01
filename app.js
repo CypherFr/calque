@@ -1,6 +1,6 @@
 // Calque : relie les modules. Accueil, mode guidé, couleur Auto, sauvegarde, fin.
 {
-const { Drawing, drawStroke, paint, horsChamp, createLive, BRUSHES, fit, score, stars, PASS } = Engine;
+const { Drawing, drawStroke, paint, horsChamp, box, createLive, BRUSHES, fit, couverture, suit, FAIT, stars } = Engine;
 const $ = id => document.getElementById(id);
 const PAGE = 1000;                                   // petit côté de la feuille, en unités de page
 const BLANK = { id: 'page', name: 'Page blanche', strokes: [] };
@@ -11,7 +11,7 @@ const dpr = () => Math.min(3, devicePixelRatio || 1);
 
 /* ---------- Réglages, gardés d'une fois sur l'autre ---------- */
 // sizes : position de la réglette (0..1) pour chaque pinceau, et pour la gomme.
-const prefs = { brush: 'stylo', sizes: {}, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, recent: [], keepLines: true, loupe: true, loupeVue: false, gestesVus: false };
+const prefs = { brush: 'stylo', sizes: {}, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, recent: [], keepLines: true, lissage: .6, loupe: true, loupeVue: false, gestesVus: false };
 try {
   const o = JSON.parse(localStorage.getItem('calque')) || {};
   for (const k in prefs) if (typeof o[k] === typeof prefs[k] && Array.isArray(o[k]) === Array.isArray(prefs[k])) prefs[k] = o[k];
@@ -87,7 +87,7 @@ function compose(ctx, d, m) {
 /* ---------- Accueil ---------- */
 const shelves = [['Pour commencer', [BLANK, ...MODELS.slice(0, 8)]], ['Un peu plus long', MODELS.slice(8, 14)], ['Avec des détails', MODELS.slice(14)]];
 function showHome() {
-  end(); cancelAnimationFrame(job); job = 0; base.vide(); net.vide(); netLignes.vide(); show('home'); current = null; remember('');
+  end(); job = 0; for (const p of [base, net, netLignes, demi, demiLignes]) p.vide(); show('home'); current = null; remember('');
   $('shelves').innerHTML = shelves.map(([t, l]) => `<h2>${t}</h2><div class="shelf">${l.map(m =>
     `<button class="sheet" data-id="${m.id}"><canvas></canvas><b>${m.name}</b><small></small></button>`).join('')}</div>`).join('');
   for (const b of document.querySelectorAll('.sheet')) thumb(b, ALL.find(m => m.id === b.dataset.id));
@@ -116,7 +116,11 @@ function thumb(b, m) {
 let current = null, ghost = 0, tool = 'pinceau', autoColor = prefs.color, geste = null, reveal = 0;
 const remember = id => { try { sessionStorage.setItem('ouvert', id); } catch {} };
 const doc = () => drawings[current.id];
-const complete = (m, d) => m.strokes.length > 0 && d.next(m.strokes.length) < 0;
+const complete = (m, d) => m.strokes.length > 0 && guidesDe(m, d).next(m.strokes.length) < 0;
+// Donne au dessin les traits de son modèle, à leur place sur la page, pour qu'il sache où il en est.
+function guidesDe(m, d) {
+  let g; d.guides ||= () => g ||= (({ k, x, y }) => m.strokes.map(s => ({ u: k, p: guide(s).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); return d;
+}
 const guiding = () => current.strokes.length > 0 && !doc().free && !complete(current, doc());
 const sizeKey = () => tool === 'gomme' ? 'gomme' : prefs.brush;
 const size = () => prefs.sizes[sizeKey()] ?? Hud.sizeOf(sizeKey());
@@ -133,14 +137,15 @@ function openDrawing(id) {
     const i = hud.insets(), w = $('stage').clientWidth - i.left - i.right, h = $('stage').clientHeight - i.top - i.bottom, c = Math.max(1, Math.min(w, h));
     const d = new Drawing(Math.round(PAGE * Math.min(1.5, w / c)), Math.round(PAGE * h / c)); d.free = !!drawings[id]?.free; drawings[id] = d;
   }
-  layout(); view.reset(false); refresh();
+  guidesDe(current, doc()); layout(); view.reset(false); refresh();
   if (!prefs.gestesVus && navigator.maxTouchPoints > 0) { prefs.gestesVus = true; keep(); loupe.dire('Écarte deux doigts pour zoomer. Touche à deux doigts pour annuler.', hud.insets()); }
 }
 
 /* La vue. Les canvas ont la taille de l'écran ; m = { k, x, y, r, W, H, v } est la vue, en pixels de canvas, pour laquelle ils sont peints.
    Tant qu'ils ne sont pas repeints pour la vue v (trouble), on déplace leur image, et #loin montre autour le dessin entier en plus grossier :
-   il n'y a donc jamais de blanc. Le repeint net se fait à l'abri, par petits bouts, puis tout est échangé d'un coup. */
-let m = null, v = null, cost = 0, last = 0, laying = false, job = 0, trouble = false, autour = false, bouge = false, vu = 0;
+   il n'y a donc jamais de blanc. Le repeint net se fait à l'abri, par petits bouts, puis tout est échangé d'un coup.
+   S'il promet d'être long, une image à demi-définition, quatre fois plus vite prête, prend d'abord la place. */
+let m = null, v = null, cost = 0, last = 0, laying = false, job = 0, trouble = false, autour = false, bouge = false, vu = 0, presque = null;
 const COUCHES = ['ink', 'lines'], pen = $('ink').getContext('2d'), g2 = id => { const g = $(id).getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); return g; };
 function layout() {
   if (!current || $('draw').hidden) return;
@@ -149,13 +154,16 @@ function layout() {
 }
 function onView(w, moving) {
   v = w; bouge = moving; vu = performance.now(); if (laying || !current) return;
+  const cost = duree();
   // Un petit dessin se repeint tout de suite, même en route.
   if (moving ? cost < 14 && vu - last > 130 : cost < 24) repaint();
-  else { trouble = true; if (!autour) deplie(); glisse(); veille(); }
+  else { trouble = true; $('paper').dataset.flou = ''; if (!autour) deplie(); glisse(); veille(); }
   zoomed();
 }
 const target = () => { const r = dpr(), s = $('stage'); return { k: v.k * r, x: v.x * r, y: v.y * r, r, v, W: Math.max(1, Math.round(s.clientWidth * r)), H: Math.max(1, Math.round(s.clientHeight * r)) }; };
-const inkOf = d => d.visible().filter(s => s.g === undefined), linesOf = d => { const l = new Set(d.guided); return d.visible().filter(s => l.has(s) || (s.t === 'gomme' && s.l)); };
+const inkOf = d => d.visible().filter(s => s.g === undefined), linesOf = d => d.visible().filter(s => s.g !== undefined || (s.t === 'gomme' && s.l));
+// Ce que coûterait un repeint complet, en ms : mesuré au dernier, et réévalué quand des traits s'ajoutent.
+const duree = () => Math.max(cost, base.n ? base.ms / base.n * inkOf(doc()).length : 0);
 // Repeint la feuille, nette, pour la vue actuelle, tout de suite.
 function repaint() {
   const t = performance.now(); m = target(); prepare(m); taille('live');
@@ -163,31 +171,34 @@ function repaint() {
   last = performance.now(); if (base.neuf || !base.canvas) cost = last - t; base.neuf = false; clair(); veille();
 }
 function taille(id) { const c = $(id); if (c.width !== m.W) c.width = m.W; if (c.height !== m.H) c.height = m.H; c.style.transform = ''; }
-function clair() { trouble = false; net.vide(); netLignes.vide(); replie(); }
+function clair() { trouble = false; delete $('paper').dataset.flou;      // data-flou : pas encore net, pour les tests
+  presque = null; for (const p of [net, netLignes, demi, demiLignes]) p.vide(); replie(); }
 function replie() { autour = false; $('loin').style.visibility = 'hidden'; }
 
 // Une couche peinte pas à pas dans son propre canvas : les n premiers pas d'une liste, pour une vue. Elle ne repart de zéro que si la vue ou le passé change.
 class Pile {
-  n = 0;
+  n = 0; ms = 0;
   // depuis : une pile plus courte de la même liste, d'où partir. Rend faux si l'heure fin est passée avant la fin.
   avance(list, n, to, fin = Infinity, depuis) {
     const key = [to.k, to.x, to.y, to.W, to.H].join(), c = this.canvas ||= document.createElement('canvas');
     if (this.key !== key || this.n > list.length || (this.n && this.pas !== list[this.n - 1])) {
       if (c.width !== to.W || c.height !== to.H) { c.width = to.W; c.height = to.H; }
       const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, to.W, to.H);
-      Object.assign(this, { key, n: 0, neuf: true }); if (depuis?.key === key) { g.drawImage(depuis.canvas, 0, 0); this.n = depuis.n; this.pas = depuis.pas; }
+      Object.assign(this, { key, n: 0, ms: 0, neuf: true }); if (depuis?.key === key) { g.drawImage(depuis.canvas, 0, 0); this.n = depuis.n; this.pas = depuis.pas; }
     }
-    const g = c.getContext('2d'); g.setTransform(to.k, 0, 0, to.k, to.x, to.y);
-    while (this.n < n) {
+    if (this.n >= n) return true;
+    const g = c.getContext('2d'), t = performance.now(); let u = t; g.setTransform(to.k, 0, 0, to.k, to.x, to.y);
+    do {                                                 // au moins un trait par tranche, même en retard : on finit toujours
       const s = this.pas = list[this.n++]; if (horsChamp(s, to, to.W, to.H)) continue;
-      drawStroke(g, s); if (this.n < n && performance.now() > fin) return false;
-    }
-    return true;
+      drawStroke(g, s); u = performance.now();
+    } while (this.n < n && u <= fin);
+    this.ms += u - t; return this.n >= n;
   }
-  vide() { if (this.canvas) this.canvas.width = this.canvas.height = 0; this.canvas = null; this.key = ''; this.n = 0; }
+  vide() { if (this.canvas) this.canvas.width = this.canvas.height = 0; this.canvas = null; this.key = ''; this.n = this.ms = 0; }
 }
-// base : tout le coloriage sauf les derniers pas ; annuler ne redessine ainsi que quelques traits. net, netLignes : les couches nettes en préparation.
-const LAST = 12, base = new Pile, net = new Pile, netLignes = new Pile, loin = { ink: new Pile, lines: new Pile, to: null };
+// base : tout le coloriage sauf les derniers pas ; annuler ne redessine ainsi que quelques traits. loin.base : pareil, pour l'image grossière.
+// net, netLignes : les couches nettes en préparation. demi, demiLignes : les mêmes à demi-définition.
+const LAST = 12, base = new Pile, net = new Pile, netLignes = new Pile, demi = new Pile, demiLignes = new Pile, loin = { base: new Pile, ink: new Pile, lines: new Pile, to: null };
 function prepare(to, fin) { const list = inkOf(doc()), n = list.length - LAST; if (n >= LAST) return base.avance(list, n, to, fin); base.vide(); return true; }
 function layer(which) {
   if (which === 'lines') return paint($('lines').getContext('2d'), doc(), m, which);
@@ -197,18 +208,31 @@ function layer(which) {
 }
 
 // Le travail de fond, par tranches : la feuille nette d'abord, l'image grossière ensuite. Rien tant que les doigts bougent la vue.
-const veille = () => { job ||= requestAnimationFrame(tranche); };
+// Pendant un geste, une courte tranche par image. Sinon les tranches s'enchaînent, assez courtes pour qu'un doigt posé n'attende pas.
+const relais = new MessageChannel; relais.port1.onmessage = () => { if (job === 2) tranche(); };
+function veille() {
+  if (job) return;
+  if (geste || bouge) { job = 1; requestAnimationFrame(() => { if (job === 1) tranche(); }); } else { job = 2; relais.port2.postMessage(0); }
+}
 function tranche() {
   job = 0; if (!current || $('draw').hidden) return;
-  const t = performance.now(), fin = t + (geste || bouge ? 4 : 20), d = doc();
+  const t = performance.now(), fin = t + (geste ? 4 : 10), d = doc();
   if (bouge && t - vu < 100) return veille();
   if (!trouble) { if (!geste && !grossir(fin)) veille(); return; }
-  const to = target(), ink = inkOf(d), lines = linesOf(d);
+  const to = target(), ink = inkOf(d), lines = linesOf(d), gomme = geste?.tool === 'gomme';      // la gomme travaille dans ink et lines : on attend qu'elle ait fini
+  if (presque !== v && !gomme && duree() > 150) {
+    const moitie = { k: to.k / 2, x: to.x / 2, y: to.y / 2, W: Math.ceil(to.W / 2), H: Math.ceil(to.H / 2) };
+    if (demi.avance(ink, ink.length, moitie, fin) && demiLignes.avance(lines, lines.length, moitie, fin)) { echange(to, demi, demiLignes, 2); presque = v; replie(); demi.vide(); demiLignes.vide(); }
+    return veille();
+  }
   const fini = prepare(to, fin) && net.avance(ink, ink.length, to, fin, base.canvas && base) && netLignes.avance(lines, lines.length, to, fin);
-  if (!fini || geste?.tool === 'gomme') return veille();      // la gomme travaille dans ink et lines : on attend qu'elle ait fini
-  m = to; for (const [id, p] of [['ink', net], ['lines', netLignes]]) { taille(id); const g = g2(id); g.clearRect(0, 0, m.W, m.H); g.drawImage(p.canvas, 0, 0); }
+  if (!fini || gomme) return veille();
+  echange(to, net, netLignes, 1); base.neuf = false; clair(); veille();
+}
+// Les couches préparées, agrandies z fois, prennent la place de celles qu'on voit.
+function echange(to, encre, lignes, z) {
+  m = to; for (const [id, { canvas: c }] of [['ink', encre], ['lines', lignes]]) { taille(id); const g = g2(id); g.clearRect(0, 0, m.W, m.H); g.drawImage(c, 0, 0, c.width * z, c.height * z); }
   if (!geste) taille('live');
-  base.neuf = false; clair(); veille();
 }
 // Tout le dessin dans une petite image, avec de la marge pour qu'un trait qui dépasse ne la fasse pas refaire.
 function grossir(fin) {
@@ -216,7 +240,17 @@ function grossir(fin) {
   if (!to || to.d !== d || b.x < to.a.x || b.y < to.a.y || b.x + b.w > to.a.x + to.a.w || b.y + b.h > to.a.y + to.a.h || to.a.w * to.a.h > 4 * b.w * b.h) {
     const a = { x: b.x - b.w * .15, y: b.y - b.h * .15, w: b.w * 1.3, h: b.h * 1.3 }, k = 1100 / Math.max(a.w, a.h); loin.to = to = { d, a, k, x: -a.x * k, y: -a.y * k, W: Math.ceil(a.w * k), H: Math.ceil(a.h * k) };
   }
-  const ink = inkOf(d), lines = linesOf(d); return loin.ink.avance(ink, ink.length, to, fin) && loin.lines.avance(lines, lines.length, to, fin);
+  const ink = inkOf(d), lines = linesOf(d), n = ink.length - LAST;
+  return (n < LAST || loin.base.avance(ink, n, to, fin)) && loin.ink.avance(ink, ink.length, to, fin, n < LAST ? null : loin.base) && loin.lines.avance(lines, lines.length, to, fin);
+}
+// Un pas annulé ou rétabli avant que la feuille soit nette : seule sa place est refaite, d'après l'image grossière. Le repeint net suit.
+function retouche(s) {
+  if (!grossir(performance.now() + 250)) return repaint();
+  fige(); if (s.g !== undefined || s.l || s.t === 'vide') layer('lines');
+  if (s.g !== undefined) return;
+  const g = g2('ink'), { to } = loin, k = m.k / to.k, b = s.t === 'vide' ? null : box(s);
+  g.save(); g.beginPath(); if (b) g.rect(Math.floor(b.x0 * m.k + m.x) - 2, Math.floor(b.y0 * m.k + m.y) - 2, Math.ceil((b.x1 - b.x0) * m.k) + 5, Math.ceil((b.y1 - b.y0) * m.k) + 5); else g.rect(0, 0, m.W, m.H);
+  g.clip(); g.clearRect(0, 0, m.W, m.H); if (loin.ink.canvas) g.drawImage(loin.ink.canvas, m.x - to.x * k, m.y - to.y * k, to.W * k, to.H * k); g.restore();
 }
 // Prépare #loin au début d'un mouvement : tout le dessin, moins ce que l'image nette montre déjà.
 function deplie() {
@@ -253,9 +287,9 @@ function refresh() {
   const d = doc(), on = guiding(), total = current.strokes.length, whole = complete(current, d), n = d.guided.length;
   if (on && prefs.auto) autoColor = Couleurs.trait(current, d.next(total));
   hud.set({
-    tool, brush: prefs.brush, size: size(), opacity: prefs.opacity, color: prefs.color, auto: prefs.auto, autoColor, recent: prefs.recent, loupe: prefs.loupe,
+    tool, brush: prefs.brush, size: size(), opacity: prefs.opacity, color: prefs.color, auto: prefs.auto, autoColor, recent: prefs.recent, loupe: prefs.loupe, lissage: prefs.lissage,
     hasModel: total > 0, free: d.free, whole, ghost, keepLines: prefs.keepLines, canUndo: d.canUndo, canRedo: d.canRedo, canClear: d.visible().length > 0,
-    status: whole ? `Réussi à ${d.average} %. Ajoute des couleurs !` : on ? `Trait ${n + 1} sur ${total}` : 'À toi de dessiner', bref: whole ? `${d.average} %, colorie` : '', progress: on ? n / total : null, count: `${n + 1}/${total}`
+    status: whole ? `Réussi à ${d.average} %. Ajoute des couleurs !` : on ? `Trait ${n + 1} sur ${total}` : 'À toi de dessiner', bref: whole ? `${d.average} %, colorie` : '', progress: on ? (n + Math.min(.95, d.suivi(d.next(total)).part)) / total : null, count: `${n + 1}/${total}`
   });
   drawModel(d, on, whole);
 }
@@ -283,9 +317,10 @@ function bandOf(d, w) {
 let scene = null;                          // ce que montre le modèle, aussi pour la loupe
 function drawModel(d, on, whole) {
   const p = place(d), next = on ? d.next(current.strokes.length) : -1, alive = d.lines(), mode = on ? '' : ['', 'faint', 'off'][ghost];
-  const band = on ? bandOf(current.strokes[next], Hud.width(prefs.brush, prefs.sizes[prefs.brush] ?? Hud.sizeOf(prefs.brush)) / p.k) : null;
+    const band = on ? bandOf(current.strokes[next], Hud.width(prefs.brush, prefs.sizes[prefs.brush] ?? Hud.sizeOf(prefs.brush)) / p.k) : null;
+  const ou = on && d.suivi(next).ou; if (ou) { band.x = +((ou[0] - p.x) / p.k).toFixed(1); band.y = +((ou[1] - p.y) / p.k).toFixed(1); }      // la pastille : là où reprendre
   const past = i => whole || (on && !!alive[i]);
-  const shape = [current.id, d.w, d.h, next, current.strokes.map((_, i) => +past(i)).join('')].join(), key = band ? [shape, band.w, band.clair].join() : shape;
+  const shape = [current.id, d.w, d.h, next, current.strokes.map((_, i) => +past(i)).join('')].join(), key = band ? [shape, band.w, band.clair, band.x, band.y].join() : shape;
   scene = { p, band, grey: mode === 'off' ? [] : current.strokes.filter((_, i) => !past(i) && i !== next), alpha: mode === 'faint' ? .4 : 1 };
   $('model').setAttribute('class', mode);
   if ($('model').dataset.key === key) return;
@@ -360,7 +395,7 @@ function start(pt) {
       s.t = prefs.brush; s.c = tint(); if (prefs.opacity < 1) s.o = prefs.opacity;
     }
     const suit = tool !== 'gomme' && guiding();                // un trait à suivre finit dans lines : il passe déjà par-dessus
-    fige(); $('live').classList.toggle('dessus', suit); live.begin(s, m, eye, suit); live.extend([pt]);
+    fige(); $('live').classList.toggle('dessus', suit); live.begin(s, m, { loupe: eye, haut: suit, force: prefs.lissage }); live.extend([pt]);
   }
   hud.set({ drawing: true, autoColor });
   if (eye) loupe.start(onScreen(pt), hud.insets(), magnify, () => {
@@ -399,24 +434,24 @@ function end() {
   }
   const s = live.end(); if (!s) return;
   if (s.t === 'gomme') {
-    const before = d.lines(); d.add(s); const after = d.lines();
-    // Un trait du modèle trop effacé disparaît d'un coup ; sinon, tout est déjà effacé à l'écran.
-    if (before.some((l, i) => l !== after[i])) layer('lines');
+    d.add(s);      // déjà effacé à l'écran
   } else {
     if (guiding()) {
-      const p = place(d), g = d.next(current.strokes.length), n = score(s.p.map((a, i) => (a - (i % 2 ? p.y : p.x)) / p.k), guide(current.strokes[g]).pts);
-      if (n < PASS) return note(pt, 'Suis la bande rayée', true);
-      s.g = g; s.n = n; note(pt, `${n} ${praise(n)}`);
-    }
-    d.add(s);
+      // Le trait est toujours gardé. S'il suit la bande, c'est un morceau du trait du modèle, qu'on peut faire en plusieurs fois ; sinon, un dessin à part.
+      const g = d.next(current.strokes.length);
+      if (suit(s.p, d.guides()[g])) {
+        s.g = g; d.add(s); const { part, n } = d.suivi(g);
+        if (part >= FAIT) { s.n = n; s.m = 1; d.steps = d.steps.slice(); note(pt, `${n} ${praise(n)}`); }
+      } else { d.add(s); note(pt, 'Suis la bande rayée'); }
+    } else d.add(s);
     live.pose($(s.g === undefined ? 'ink' : 'lines').getContext('2d'), s);
     if (!prefs.auto && prefs.recent[0] !== s.c) { prefs.recent = [s.c, ...prefs.recent.filter(c => c !== s.c)].slice(0, 6); keepSoon(); }
   }
   refresh(); save(current.id); if (!trouble) prepare(m); veille();
 }
-function note(at, text, miss) {
+function note(at, text) {
   const o = $('note'), { x, y } = onScreen(at), i = hud.insets(), W = $('stage').clientWidth, H = $('stage').clientHeight, half = text.length * 4.6 + 20, put = (a, b, c) => Math.max(a, Math.min(c, b));
-  o.textContent = text; o.className = ''; void o.offsetWidth; o.className = 'show' + (miss ? ' miss' : '');
+  o.textContent = text; o.className = ''; void o.offsetWidth; o.className = 'show';
   o.style.left = put(half + i.left, x, W - half - i.right) + 'px'; o.style.top = put(i.top + 24, y - 42, H - i.bottom - 24) + 'px';
 }
 
@@ -426,7 +461,7 @@ function change(f) { if (geste) return; f(doc()); refresh(); save(current.id); v
 function step(back, said) {
   const d = doc(), s = (back ? d.steps : d.undone).at(-1); if (geste || !s) return;
   change(() => { if (back) d.undo(); else d.redo(); });
-  if (trouble) repaint();
+  if (trouble) retouche(s);
   else { if (s.g === undefined) layer('ink'); if (s.g !== undefined || s.l || s.t === 'vide') layer('lines'); }
   if (said) { const i = hud.insets(), W = $('stage').clientWidth; note({ x: (W / 2 - v.x) / v.k, y: (i.top + 80 - v.y) / v.k }, back ? 'Annulé' : 'Rétabli'); }
 }
@@ -436,7 +471,7 @@ const calls = {
     if (p.auto && !prefs.auto && !guiding()) autoColor = prefs.color;      // on quitte une couleur choisie à la main : Auto part d'elle
     if (p.size !== undefined) prefs.sizes[sizeKey()] = p.size;
     if (p.tool) tool = p.tool;
-    for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe']) if (p[k] !== undefined) prefs[k] = p[k];
+    for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe', 'lissage']) if (p[k] !== undefined) prefs[k] = p[k];
     if (p.ghost !== undefined) ghost = p.ghost;
     keepSoon();
     if (p.free !== undefined) change(d => { d.free = p.free; }); else refresh();

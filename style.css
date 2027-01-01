@@ -88,7 +88,7 @@ header p{margin:0 0 20px;font-size:19px}
 #loupeTip{position:absolute;z-index:1;margin:0;max-width:min(290px,calc(100% - 20px));padding:8px 12px;border-radius:14px;background:#4a0a24;color:#fff;font-size:14px;font-weight:600;line-height:1.3;pointer-events:none}
 .wide #loupeTip{max-width:190px}
 #note{position:absolute;z-index:2;transform:translate(-50%,-50%);pointer-events:none;opacity:0;color:#fff;background:var(--blue);border-radius:14px;padding:4px 12px;font-weight:700;font-size:17px;white-space:nowrap}
-#note.show{animation:pop 1.3s both}#note.miss{background:#b3123c}
+#note.show{animation:pop 1.3s both}
 @keyframes pop{0%{opacity:0;margin-top:14px}12%,72%{opacity:1;margin-top:0}100%{opacity:0;margin-top:-10px}}
 
 /* Pastille de zoom, posée sur la feuille */
@@ -116,7 +116,7 @@ header p{margin:0 0 20px;font-size:19px}
 #preview{position:absolute;z-index:4;padding:4px;background:#fff;border:3px solid #4a0a24;border-radius:14px;pointer-events:none}
 #preview canvas{display:block;border-radius:8px}
 [role=switch]{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:0 6px;font-size:15px;font-weight:600;text-align:left;line-height:1.15}#strip #keepLines{max-width:160px}
-#loupeBtn{width:100%}[role=switch] i{flex:none;width:44px;height:26px;border-radius:13px;border:2px solid;position:relative}
+#loupeBtn{width:100%}.reglage{display:flex;align-items:center;gap:10px;padding-left:6px;font-size:15px;font-weight:600;line-height:1.15}.reglage .slide{min-width:130px}.wide .reglage .slide{background:none}[role=switch] i{flex:none;width:44px;height:26px;border-radius:13px;border:2px solid;position:relative}
 [role=switch] i::after{content:"";position:absolute;inset:3px auto 3px 3px;width:16px;border-radius:50%;background:currentColor;transition:transform .15s}
 [role=switch][aria-checked=true] i{background:var(--solid);border-color:var(--solid);color:var(--onsolid)}[role=switch][aria-checked=true] i::after{transform:translateX(18px)}
 

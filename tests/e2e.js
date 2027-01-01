@@ -61,6 +61,13 @@ parcours.guide = [iphone, async ({ p, stroke, touch, guide, dark, status, shot, 
     await p.tap('[data-id=chat]'); assert.equal(await status(), 'Trait 1 sur 13'); assert.equal(await p.textContent('#count'), '1/13');
     await stroke([[60, 510], [120, 520], [200, 510]]); assert.equal(await status(), 'Trait 1 sur 13');
     assert.equal(await p.textContent('#note'), 'Suis la bande rayée'); assert.equal(await dark('lines'), 0);
+    assert.ok(await dark('ink') > 500, 'le trait a été supprimé'); await p.tap('#undo'); assert.equal(await dark('ink'), 0);
+  });
+  await step('un trait se fait en plusieurs morceaux, tous gardés', async () => {
+    const g = await guide(0), dot = () => p.getAttribute('#model circle', 'cx'), at = await dot(); await stroke(g.slice(0, 14)); assert.equal(await status(), 'Trait 1 sur 13');
+    const n = await dark('lines'); assert.ok(n > 500); assert.notEqual(await dot(), at); await p.waitForTimeout(300); await shot('2-morceau');
+    await stroke(g.slice(13)); assert.equal(await status(), 'Trait 2 sur 13'); assert.ok(await dark('lines') > n * 1.5);
+    await p.tap('#undo'); assert.equal(await status(), 'Trait 1 sur 13'); assert.equal(await dark('lines'), n); await p.tap('#undo');
   });
   await step('un trait suivi compte, reçoit une note et prend la couleur du modèle', async () => {
     await p.waitForTimeout(900); await shot('2-guide');
@@ -226,7 +233,7 @@ parcours.gomme = [iphone, async ({ p, stroke, touch, guide, pixel, dark, status,
   await step('la gomme se voit en direct et un petit coup n’enlève que ce qu’elle touche', async () => {
     const g = await guide(0, 0), n = await dark('lines'); await p.tap('[data-tool=gomme]');
     await touch('touchStart', g[10]); await touch('touchMove', g[11]); await touch('touchMove', g[12]); await p.waitForTimeout(60); const during = await dark('lines'); assert.ok(during < n);
-    await touch('touchEnd'); assert.equal(await status(), 'Trait 4 sur 13'); assert.ok(await dark('lines') <= during); await p.tap('#undo'); assert.equal(await dark('lines'), n);
+    await touch('touchEnd'); assert.equal(await status(), 'Trait 4 sur 13'); assert.ok(await dark('lines') <= during); await p.tap('#undo'); assert.ok(Math.abs(await dark('lines') - n) < n * .002);      // le bord d'un coup de gomme, à un pixel près
   });
   await step('un deuxième doigt posé tôt annule le coup de gomme', async () => {
     const g = await guide(0, 0), n = await dark('lines'); await touch('touchStart', g[10]); await p.waitForTimeout(40); await touch('touchStart', g[10], [300, 460]); await touch('touchMove', g[10], [340, 510]); await touch('touchEnd'); await p.waitForTimeout(300);
@@ -350,8 +357,18 @@ const graine = (p, id, s, w = 1400) => p.evaluate(async ([id, s, w]) => {
   const db = await new Promise(ok => { const r = indexedDB.open('calque', 1); r.onsuccess = () => ok(r.result); });
   await new Promise(ok => { const t = db.transaction('dessins', 'readwrite'); t.objectStore('dessins').put(JSON.stringify({ w, h: 1000, s, free: false }), id); t.oncomplete = ok; }); db.close();
 }, [id, s, w]).then(() => p.reload()).then(() => p.waitForSelector('.sheet'));
+parcours.lissage = [COUCHE, async ({ p, stroke, pixel, shot, step }) => {
+  const vague = Array.from({ length: 90 }, (_, i) => [200 + i * 5, 200 + 2.5 * Math.sin(i * 1.1)]);
+  // L'ondulation du bord haut du trait, en pixels d'écran.
+  const bosses = () => p.evaluate(() => { const c = document.getElementById('ink'), k = c.width / c.clientWidth, h = []; for (let x = 260; x < 590; x += 3) { const d = c.getContext('2d').getImageData(Math.round(x * k), Math.round(150 * k), 1, Math.round(100 * k)).data; let y = 0; while (y * 4 < d.length && d[y * 4 + 3] < 128) y++; h.push(y / k); } return Math.max(...h) - Math.min(...h); });
+  await step('un trait tremblé sort lisse, et la réglette le change', async () => {
+    await p.tap('[data-id=page]'); await wait(500); await stroke(vague); const doux = await bosses(); await shot('28-lissage'); await p.tap('#undo');
+    await p.tap('#modelMenuBtn'); await shot('28-reglette'); const r = await p.locator('#liss').boundingBox(); await p.touchscreen.tap(r.x + 20, r.y + 22); await p.touchscreen.tap(420, 330); await stroke(vague); const brut = await bosses(); await shot('28-brut');
+    assert.ok(doux < 1, 'lissé : ' + doux); assert.ok(brut > 3, 'brut : ' + brut); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); assert.equal(await p.inputValue('#liss input'), '0');
+  });
+}];
 parcours.fluide = [IPAD, async ({ p, touch, stroke, pinch, pixel, zoom, guide, shot, step }) => {
-  const net = () => p.evaluate(() => !document.getElementById('ink').style.transform && document.getElementById('loin').style.visibility === 'hidden');
+  const net = () => p.evaluate(() => !('flou' in document.getElementById('paper').dataset));
   await step('la gomme efface sous le doigt, avant le lever', async () => {
     await graine(p, 'page', [{ t: 'feutre', c: '#1d43d8', w: 600, p: [100, 500, 1300, 500] }]); await p.tap('[data-id=page]'); await p.tap('[data-tool=gomme]');
     await touch('touchStart', [400, 410]); for (let x = 406; x <= 760; x += 6) await touch('touchMove', [x, 410]); await p.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))));
@@ -362,8 +379,8 @@ parcours.fluide = [IPAD, async ({ p, touch, stroke, pinch, pixel, zoom, guide, s
   await step('déplacer un gros dessin zoomé ne montre jamais de blanc, et il redevient net sans lever les doigts', async () => {
     await graine(p, 'page', traits); await p.tap('[data-id=page]'); await wait(900); await pinch([540, 410], [640, 410], [440, 410], [740, 410]); await wait(2500); assert.ok(await net());
     await touch('touchStart', [300, 400]); await touch('touchStart', [300, 400], [400, 400]); for (let i = 1; i <= 25; i++) { await touch('touchMove', [300 + i * 20, 400], [400 + i * 20, 400]); await wait(16); }
-    await p.evaluate(() => { window.raf = requestAnimationFrame; window.requestAnimationFrame = () => 0; }); await touch('touchMove', [804, 400], [904, 400]);      // on regarde avant le repeint
-    const [g, d] = await encre(), flou = !await net(); await shot('26-deplace'); assert.ok(flou); await p.evaluate(() => { window.requestAnimationFrame = raf; }); await touch('touchMove', [800, 400], [900, 400]); assert.ok(g > d * .4, `à gauche ${g}, à droite ${d}`);
+    await p.evaluate(() => { window.raf = requestAnimationFrame; window.attente = []; window.requestAnimationFrame = f => attente.push(f); }); await touch('touchMove', [804, 400], [904, 400]);      // on regarde avant le repeint
+    const [g, d] = await encre(), flou = !await net(); await shot('26-deplace'); assert.ok(flou); await p.evaluate(() => { window.requestAnimationFrame = raf; attente.forEach(f => raf(f)); }); await touch('touchMove', [800, 400], [900, 400]); assert.ok(g > d * .4, `à gauche ${g}, à droite ${d}`);
     for (let i = 0; i < 40 && !await net(); i++) await wait(100); assert.ok(await net(), 'toujours flou'); await shot('26-deplace-net'); await touch('touchEnd', [900, 400, 0]); await touch('touchEnd');
   });
   await step('dessiner juste après un zoom part tout de suite, et reste à sa place', async () => {

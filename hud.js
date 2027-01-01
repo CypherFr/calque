@@ -33,7 +33,7 @@
   function create(h) {
     const s = { tool: 'pinceau', brush: Engine.BRUSHES[0].id, size: .5, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, autoColor: Couleurs.PALETTE[0][1],
       recent: [], hasModel: false, free: false, whole: false, ghost: 0, keepLines: true, canUndo: false, canRedo: false, canClear: false,
-      status: '', bref: '', progress: null, count: '', loupe: true, zoom: 1, atHome: true, drawing: false, scale: 0 };
+      status: '', bref: '', progress: null, count: '', loupe: true, lissage: .6, zoom: 1, atHome: true, drawing: false, scale: 0 };
     const draw = $('draw'), stage = $('stage'), names = new Map(Couleurs.PALETTE.map(([n, c]) => [c, n]));
     const wide = matchMedia('(orientation:landscape)'), roomy = matchMedia('(min-width:700px)');
     const tint = () => s.auto ? s.autoColor : s.color;
@@ -74,9 +74,11 @@
       g.fillStyle = '#ffdbe5'; g.fillRect(0, 0, 190, h); g.beginPath(); g.arc(95, h / 2, d * e / 2, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#4a0a24'; g.stroke();
       if (e < 1) { g.fillStyle = '#4a0a24'; g.font = '700 20px ui-rounded,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.round(s.size * 100) + ' %', 95, h / 2); }
     }
-    const thick = slider('thick', 'Épaisseur', 0, 'size'), opac = slider('opac', 'Opacité', 10, 'opacity');
+    const thick = slider('thick', 'Épaisseur', 0, 'size'), opac = slider('opac', 'Opacité', 10, 'opacity'), liss = slider('liss', 'Lissage du trait', 0, 'lissage');
+    document.querySelector('#modelMenu .reglage').append(liss);
     const scale = () => s.scale || Math.min(stage.clientWidth, stage.clientHeight) / 1000 * s.zoom;
     function preview(el) {
+      if (el === liss) return;
       const box = $('preview'), k = scale(), rub = s.tool === 'gomme', w = width(rub ? 'gomme' : s.brush, s.size), H = clamp(w * k + 34, 62, 170);
       box.hidden = false;
       if (rub) rond(box.firstChild, w * k); else wave(box.firstChild, 190, H, k, { t: s.brush, c: tint(), w, o: s.opacity }, (g, r) => {
@@ -180,7 +182,7 @@
       for (const b of $('tool').children) press(b, b.dataset.tool === s.tool);
       draw.dataset.outil = s.tool; draw.classList.toggle('felt', FELT.includes(s.brush)); draw.classList.toggle('busy', s.drawing);
       draw.style.setProperty('--auto', s.autoColor); draw.style.setProperty('--tint', c); draw.style.setProperty('--own', names.has(s.color) ? '#4a0a24' : s.color);
-      thick.show(s.size); opac.show(s.opacity);
+      thick.show(s.size); opac.show(s.opacity); liss.show(s.lissage);
       for (const [id, on] of [['undo', s.canUndo], ['redo', s.canRedo], ['clear', s.canClear]]) $(id).disabled = !on;
       // Couleurs : une seule est levée, aucune avec la gomme.
       press($('auto'), !rub && s.auto); press($('all'), !rub && !s.auto && !names.has(s.color));

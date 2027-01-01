@@ -84,3 +84,8 @@ Arrivé pendant la construction des modules : **à réaliser à l'étape d'assem
 - **Accueil du cadrage** : la boîte réelle des traits du modèle, et non plus son carré. Le repère des données (`place`) ne change pas.
 - **Hud** : `bref`, état court pour les barres étroites. Depuis la gomme ou la pipette, le premier toucher sur Pinceaux rend le pinceau sans ouvrir le menu.
 - **Couleurs** en variables CSS simples, sans `light-dark()`, que Safari ne connaît que depuis iOS 17.5.
+
+## Version 3, après l'essai du client sur iPhone
+- **Aucun trait n'est jamais retiré d'office.** En guidé, un trait du modèle se fait en plusieurs morceaux : `Drawing.suivi(g)` mesure ce qui est couvert (`part`), l'endroit où reprendre (`ou`) et la note (`n`). À 85 % il est fait ; gommé sous 70 %, il se complète. Un trait qui ne suit pas la bande devient un dessin à part. Cela remplace « retiré et redevient à refaire » plus haut, ainsi que `score` et `PASS`. Le pas qui achève un trait porte `m: 1`.
+- **Lissage** : `Saisie` efface les tremblements sans rétrécir les courbes, garde les vrais coins et les petites boucles. Réglette « Lissage du trait » (`lissage`, 0..1, 0,6 par défaut). `createLive().begin(step, m, { loupe, haut, force })`.
+- **Gros dessins** : après un zoom, une image à demi-définition précède l'image nette ; annuler avant qu'elle soit nette ne refait que l'endroit touché.

@@ -232,7 +232,7 @@
       voisins.clear(); n.down(lis(e));
     });
     // Un pincement peut commencer par un doigt sur la trousse ou une barre : posé juste avant l'autre, ce doigt zoome aussi et n'appuie sur rien.
-    const voisins = new Map, rejoints = new Set; let muet = 0;
+    const voisins = new Map, rejoints = new Set; let muet = -1e9;
     if (bord) {
       sur(bord, 'pointerdown', e => { if (e.pointerType === 'touch' && !stage.contains(e.target) && !e.target.closest?.('.menu,.slide,dialog')) voisins.set(e.pointerId, lis(e)); });
       sur(document, 'pointermove', e => { const q = voisins.get(e.pointerId); if (q) Object.assign(q, { x: lis(e).x, y: lis(e).y }); if (rejoints.has(e.pointerId)) n.move(lis(e)); });

@@ -38,11 +38,6 @@ test('encre : les contours guidés passent devant, et seule une gomme l:1 les ef
   d.add(gum([200, 100])); assert.equal(encre(d, 200, 100), 'contour');
   d.add(gum([200, 100], { l: 1 })); assert.equal(encre(d, 200, 100), null);
 });
-test('encre : un trait guidé mort ne se voit plus', () => {
-  const dead = S('mort', undefined, { g: 0, n: 90 }), d = { visible: () => [S('fond'), dead], lines: () => [] };
-  assert.equal(encre(d, 200, 100), 'fond');
-});
-
 /* Les zones : Path2D n'existe que dans le navigateur */
 test('les zones, dans Chromium', async t => {
   const b = await chromium.launch(); t.after(() => b.close());

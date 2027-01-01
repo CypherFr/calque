@@ -33,8 +33,8 @@
   // Dans chaque couche on remonte le temps : une gomme rencontrée avant un trait l'a effacé à cet endroit.
   function encre(drawing, x, y) {
     const teinte = s => s.t === 'arcenciel' ? (root.Engine || require('./engine.js')).arcenciel(s.c, touche(s, x, y)) : s.c;      // l'arc-en-ciel change en route
-    const steps = drawing.visible().filter(s => touche(s, x, y) >= 0), alive = new Set(drawing.lines?.() ?? drawing.guided);
-    const line = steps.findLast(s => alive.has(s) || (s.t === 'gomme' && s.l));
+    const steps = drawing.visible().filter(s => touche(s, x, y) >= 0);
+    const line = steps.findLast(s => s.t === 'gomme' ? s.l : s.g !== undefined);
     if (line && line.t !== 'gomme') return teinte(line);
     const ink = steps.findLast(s => s.g === undefined);
     return ink && ink.t !== 'gomme' ? teinte(ink) : null;

@@ -45,7 +45,8 @@ test('fit garde les proportions et centre', () => {
   assert.deepEqual(fit(1000, 2000, 400, 400), { w: 200, h: 400, scale: 0.2 });
 });
 
-const { score, stars, PASS } = require('../engine.js');
+const { couverture, suit, FAIT, stars, resample } = require('../engine.js');
+const G1 = p => ({ p, u: 1 }), score = (u, g) => couverture([resample(u, 256)], G1(g)).n, part = (u, g) => couverture([u], G1(g)).part;
 const line = (x0, y0, x1, y1, n = 30, j = 0) => Array.from({ length: n }, (_, i) => [x0 + (x1 - x0) * i / (n - 1), y0 + (y1 - y0) * i / (n - 1) + (i % 2 ? j : -j)]).flat();
 const ring = (r, a0 = 0, n = 60) => Array.from({ length: n + 1 }, (_, i) => [50 + r * Math.cos(a0 + i / n * 2 * Math.PI), 50 + r * Math.sin(a0 + i / n * 2 * Math.PI)]).flat();
 test('repasser exactement vaut 100, dans les deux sens', () => {
@@ -55,10 +56,10 @@ test('repasser exactement vaut 100, dans les deux sens', () => {
 test('un rond peut commencer n’importe où', () => assert.ok(score(ring(20, 2), ring(20)) >= 97));
 test('un doigt un peu décalé reste bien noté', () => { const n = score(line(10, 52, 90, 52), line(10, 50, 90, 50)); assert.ok(n >= 70 && n < 90, n); });
 test('un trait ailleurs, à moitié fait ou un simple toucher ne passe pas', () => {
-  for (const u of [line(10, 70, 90, 70), line(10, 50, 45, 50), [50, 50]]) assert.ok(score(u, line(10, 50, 90, 50)) < PASS);
+  for (const u of [line(10, 70, 90, 70), line(10, 50, 45, 50), [50, 50]]) assert.ok(part(u, line(10, 50, 90, 50)) < FAIT);
 });
 test('gribouiller autour du guide ne rapporte pas une bonne note', () => assert.ok(score(line(10, 50, 90, 50, 120, 3), line(10, 50, 90, 50)) < 65));
-test('un petit œil peut se faire d’un toucher', () => assert.ok(score([50, 50], ring(2.5)) >= PASS));
+test('un petit œil peut se faire d’un toucher', () => assert.ok(part([50, 50], ring(2.5)) >= FAIT));
 test('étoiles', () => assert.deepEqual([95, 85, 70, 50].map(stars), [3, 3, 2, 1]));
 test('annuler revient au trait guidé précédent', () => {
   const d = new Drawing(1000, 1400); d.add({ ...S(1, 1), g: 0, n: 80 }); d.add({ ...S(1, 1), g: 1, n: 90 });
@@ -66,7 +67,7 @@ test('annuler revient au trait guidé précédent', () => {
 });
 
 // ——— Calque 2 ———
-const { BRUSHES, Filtre, Courbe } = require('../engine.js');
+const { BRUSHES, Courbe } = require('../engine.js');
 const G = (g, n, ...p) => ({ ...S(...p), g, n }), E = (w, ...p) => ({ t: 'gomme', w, p }), L = (w, ...p) => ({ ...E(w, ...p), l: 1 });
 const D = (...s) => { const d = new Drawing(1000, 1400); s.forEach(x => d.add(x)); return d; };
 test('les douze pinceaux, dans l’ordre, avec des largeurs cohérentes', () => {
@@ -111,20 +112,7 @@ test('bounds : la page et l’encre, épaisseur comprise', () => {
   const out = { ...S(-100, 50, 10, 50), t: 'stylo', w: 20 };
   assert.deepEqual(D(out).bounds(), { x: -110, y: 0, w: 1110, h: 1400 });
   assert.deepEqual(D(E(50, -500, 0), L(50, 0, 3000)).bounds(), { x: 0, y: 0, w: 1000, h: 1400 });
-  assert.equal(D({ ...G(0, 9, -300, 10, 20, 10) }, L(40, -300, 10, 20, 10)).bounds().x, 0);   // trait guidé mort
   const d = D(out); d.bounds(); d.undo(); assert.equal(d.bounds().x, 0);
-});
-test('le filtre calme un tremblement lent', () => {
-  const f = Filtre(1); let bruit = 0, reste = 0;
-  for (let i = 0; i < 120; i++) { const j = i % 2 ? 1 : -1, q = f({ x: i * 0.5, y: j, t: i * 8 }); if (i > 20) { bruit += 1; reste += Math.abs(q.y); } }
-  assert.ok(reste / bruit < 0.35, reste / bruit);
-});
-test('le filtre ne traîne pas derrière un geste rapide', () => {
-  const f = Filtre(1); let q; for (let i = 0; i < 40; i++) q = f({ x: i * 12, y: 0, t: i * 8 });   // 1500 px/s
-  assert.ok(39 * 12 - q.x < 4, 39 * 12 - q.x);
-});
-test('le filtre supporte des temps absents ou identiques', () => {
-  for (const t of [undefined, 5]) { const f = Filtre(1); let q; for (let i = 0; i < 40; i++) q = f({ x: i * 10, y: 3, t }); assert.ok(390 - q.x < 12 && q.y === 3, q.x); }
 });
 test('courbe : construite peu à peu ou d’un coup, c’est la même', () => {
   const s = { ...S(...ring(300, 0, 90)), f: Array.from({ length: 91 }, (_, i) => 0.5 + i / 200) };
@@ -152,9 +140,9 @@ test('courbe : un tremblement serré s’efface, un angle franc reste', () => {
 // ——— Relecture ———
 const { Saisie, arcenciel } = require('../engine.js');
 // Un doigt qui suit chemin (px) à v px/s, 120 positions par seconde ; rend les points du pas et le nombre de coins marqués.
-const geste = (chemin, v) => {
-  const s = { t: 'stylo', w: 26 }, a = Saisie(s, 1); let d = 0, t = 0;
-  for (let i = 1; i < chemin.length; i++) { const [x0, y0] = chemin[i - 1], [x1, y1] = chemin[i], l = Math.hypot(x1 - x0, y1 - y0); for (; d <= l; d += v / 120, t += 1000 / 120) a.prend({ x: x0 + (x1 - x0) * d / l, y: y0 + (y1 - y0) * d / l, t, type: 'touch' }); d -= l; }
+const geste = (chemin, v, force = .6, tremble = () => 0) => {
+  const s = { t: 'stylo', w: 26 }, a = Saisie(s, 1, force); let d = 0, t = 0;
+  for (let i = 1; i < chemin.length; i++) { const [x0, y0] = chemin[i - 1], [x1, y1] = chemin[i], l = Math.hypot(x1 - x0, y1 - y0); for (; d <= l; d += v / 120, t += 1000 / 120) { a.prend({ x: x0 + (x1 - x0) * d / l, y: y0 + (y1 - y0) * d / l + tremble(t), t, type: 'touch' }); a.refais(); } d -= l; }
   let coins = 0; for (let i = 2; i < s.p.length; i += 2) if (s.p[i] === s.p[i - 2] && s.p[i + 1] === s.p[i - 1]) coins++;
   return { s, coins, c: new Courbe(s, 2, 0.05, 1e9).all(s.p.length / 2), sur: a.sur };
 };
@@ -167,10 +155,39 @@ test('un angle droit reste un angle droit', () => {
 test('une boucle, même petite, n’a pas de coin', () => {
   for (const r of [5, 12, 40]) for (const v of [60, 200, 600]) assert.equal(geste(Array.from({ length: 200 }, (_, i) => [200 + r * Math.cos(i / 20), 200 + r * Math.sin(i / 20)]), v).coins, 0, r + ' ' + v);
 });
-test('le bout encore provisoire reste court', () => { const { s, sur } = geste([[0, 0], [2000, 100]], 200); assert.ok(s.p.length / 2 - sur < 32); });
+test('le lissage efface le tremblement, et 0 le laisse', () => {
+  const y = f => Math.max(...geste([[0, 50], [400, 50]], 200, f, t => 2 * Math.sin(t / 25)).s.p.filter((a, i) => i % 2).map(a => Math.abs(a - 50)).slice(20, -20));
+  assert.ok(y(.6) < .3, y(.6)); assert.ok(y(0) > 1.5, y(0));
+});
+test('le lissage ne rétrécit pas les ronds, petits ou grands', () => {
+  for (const r of [6, 12, 30, 90]) for (const f of [.6, 1]) {
+    const { s } = geste(Array.from({ length: 200 }, (_, i) => [200 + r * Math.cos(i / 31), 200 + r * Math.sin(i / 31)]), 120, f), R = []; for (let i = 0; i < s.p.length; i += 2) R.push(Math.hypot(s.p[i] - 200, s.p[i + 1] - 200));
+    assert.ok(Math.min(...R) > r * .92 && Math.max(...R) < r * 1.05, `${r} ${f} ${Math.min(...R)} ${Math.max(...R)}`);
+  }
+});
+test('ce qui est fixé ne bouge plus', () => {
+  const s = { t: 'pinceau', w: 26 }, a = Saisie(s, 1, .6); let avant = [], n = 0;
+  for (let i = 0; i < 300; i++) { a.prend({ x: i * 3, y: 100 + 40 * Math.sin(i / 12), t: i * 8, type: 'touch' }); a.refais(); assert.deepEqual(s.p.slice(0, 2 * n), avant); assert.equal(s.f.length, s.p.length / 2); n = a.sur; avant = s.p.slice(0, 2 * n); }
+  assert.ok(n > 200, n); assert.ok(Math.abs(s.p.at(-2) - 897) < 1);
+});
+test('le bout encore provisoire reste court', () => { const { s, sur } = geste([[0, 0], [2000, 100]], 200); assert.ok(s.p.length / 2 - sur < 50); });
 test('un modèle dont tous les traits sont gommés est vide', () => {
   const d = D(G(0, 80, 0, 0, 100, 0), L(30, 0, 0, 100, 0)); assert.equal(d.empty, true); d.undo(); assert.equal(d.empty, false);
 });
 test('arc-en-ciel : part de la couleur choisie et fait un tour en 700 unités', () => {
   assert.match(arcenciel('#ff0000', 0), /^#f6282/); assert.equal(arcenciel('#ff0000', 700), arcenciel('#ff0000', 0)); assert.match(arcenciel('#ff0000', 234), /^#28f62/);
+});
+
+test('un trait du modèle se fait en plusieurs morceaux, et rien n’est jamais retiré', () => {
+  const guide = line(0, 50, 100, 50), d = new Drawing(100, 100); d.guides = () => [G1(guide)];
+  const L = (a, b, y = 50) => ({ t: 'stylo', c: '#000', w: 3, p: line(a, y, b, y), g: 0 });
+  assert.deepEqual([d.suivi(0).part, d.suivi(0).ou], [0, [0, 50]]);
+  d.add(L(0, 40)); let s = d.suivi(0); assert.ok(s.part > .35 && s.part < .55, s.part); assert.ok(s.ou[0] > 40 && s.ou[0] < 50); assert.equal(d.next(1), 0);
+  d.add(L(45, 100)); s = d.suivi(0); assert.ok(s.part >= FAIT); assert.ok(s.n > 90, s.n);
+  Object.assign(d.steps[1], { n: s.n, m: 1 }); d.steps = d.steps.slice(); assert.equal(d.next(1), -1); assert.equal(d.average, s.n);
+  d.add({ t: 'gomme', c: '#000', w: 10, p: line(60, 50, 100, 50), l: 1 }); assert.equal(d.next(1), 0); assert.ok(d.suivi(0).ou[0] > 50);      // seul le bout gommé est à refaire
+  d.add(L(50, 100)); assert.equal(d.next(1), -1);
+});
+test('suit : un trait ailleurs est un dessin à part', () => {
+  const g = G1(line(0, 50, 100, 50)); assert.equal(suit(line(20, 52, 60, 52), g), true); assert.equal(suit(line(20, 80, 60, 80), g), false); assert.equal(suit(line(50, 50, 50, 90), g), false);
 });
