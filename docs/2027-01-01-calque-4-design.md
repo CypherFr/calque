@@ -1,0 +1,43 @@
+# Calque 4 : formes pleines, calques, pot de peinture, sons et galerie
+
+Suite de `2027-01-01-calque-2-design.md` (mêmes contraintes : HTML/CSS/JS sans dépendance, Safari iOS 17+, français simple, cibles ≥ 44 px, commentaires en français, code concis, **dessins déjà enregistrés toujours lisibles**, pas de nouvelle clé ni version IndexedDB).
+
+## Ce que le client a dit et choisi
+- « Au lieu de tout dessiner avec des traits, on peut le faire avec des formes qu'on remplit et quand ça se superpose ça fait un dessin. »
+- Formes : **on suit le contour, et dès qu'il est fermé la forme se remplit toute seule** ; la suivante se pose par-dessus.
+- **Les 20 modèles passent en formes** ; les petits détails (moustaches, bouche) restent des traits.
+- Aide à suivre la ligne : **un peu** (attraction douce près de la ligne).
+- À ajouter aussi : plus de modèles, modèles plus beaux, calques et pot de peinture, sons et récompenses (bruits de crayon, animation de fin, galerie).
+- Rappel de ses retours : **ne jamais supprimer un trait à sa place** ; il aime les traits lisses ; il joue surtout à l'horizontale sur iPhone ; référence : ArtWorkout, sans adversaires.
+
+## 1. Modèles (`models.js`)
+`MODELS = [{ id, name, niveau: 1|2|3, el: [{ f?, c?, d, w? }], strokes, ink, avant? }]`
+- `el` : du fond vers l'avant. `f` = forme remplie (chemin fermé, un seul M), sinon trait de couleur `c` et de largeur `w` (2,2 par défaut), en unités du modèle (0..100).
+- `strokes = el.map(e => e.d)`, `ink = el.map(e => e.f || e.c)` pour le reste du code. `zones` disparaît : la zone sous le doigt est la dernière forme qui la contient.
+- `avant` : nombre de traits de l'ancien modèle de même id (coeur 2, chat 13…, à relever dans la version git actuelle).
+- 30 modèles : les 20 ids existants refaits, et 10 nouveaux. Rangés sur l'accueil par niveau.
+
+## 2. Dessins anciens et nouveaux
+- Un pas guidé nouveau porte `v: 2`. `drawing.ancien` (en cache) : un pas guidé visible n'a pas `v: 2`. Un dessin ancien s'affiche comme avant (coloriage dessous, traits guidés dessus), s'ouvre sans guide ni modèle, se continue en dessin libre, garde ses étoiles (`guided.length >= avant`). Après « Tout effacer », le modèle en formes reprend.
+- Un dessin nouveau est **à plat** : tous les pas d'un calque se superposent dans l'ordre, sans la séparation `ink` / `lines`.
+- Forme terminée : le pas qui l'achève porte `n`, `m: 1` et `r`, les contours à remplir (`r: [[x0,y0,…], …]`, unités de page, règle evenodd). `drawStroke` remplit `r` de `c`, puis trace le trait par-dessus. `r` est déduit de l'encre de l'enfant : chaque point du guide est ramené sur l'encre la plus proche si elle est dans la tolérance, sinon il reste sur le guide, et le décalage est adouci ; cela marche donc en plusieurs morceaux et dans les deux sens. Annuler retire le remplissage avec ce pas.
+- En guidé, l'épaisseur vient du modèle (contour fin ≈ 1,6 pour une forme, `w` pour un trait), multipliée par (épaisseur choisie / épaisseur par défaut du pinceau), et la bande a exactement cette épaisseur.
+- La bande et les contours gris des formes à venir se voient **au-dessus** des formes déjà remplies et restent lisibles sur toutes les couleurs (liseré clair) ; le trait en cours passe au-dessus de la bande ; la partie déjà couverte de la bande disparaît. La loupe montre le même empilement.
+- Gomme : porte `l: 1` tant que le modèle n'est pas fini ; une fois fini, elle efface l'encre sans rouvrir le modèle. « Garder les contours » ne sert plus que pour un dessin ancien.
+- Couleur Auto : en guidé, celle de l'élément ; modèle fini, une nuance plus foncée de la forme touchée, pour ombrer.
+- Accueil : un modèle pas commencé montre son illustration finie, en couleurs ; commencé, son avancement et le reste en gris clair.
+
+## 3. Aide au tracé
+`createLive().begin(step, m, { …, aimant })` : `aimant(x, y)` rend le point attiré. En guidé : vers le point le plus proche du guide, seulement en travers (jamais le long), d'environ moitié quand il est tout près et de rien au-delà de la tolérance, sans à-coup. Option « Aide au tracé » (active par défaut, mémorisée) à côté de la loupe et du lissage. Jamais en libre.
+
+## 4. Calques et pot de peinture
+- `step.k` : numéro du calque (absent = 0). `drawing.calques` : `[{ id, vu }]` du bas vers le haut, enregistré ; absent = un seul calque. Jusqu'à 5. Une gomme n'agit que sur son calque. Ajouter, choisir, cacher, monter/descendre, supprimer (avec retour possible par Annuler). Le modèle guidé se fait sur le calque 0 : suivre un guide y ramène.
+- Affichage en trois canvas au plus, quel que soit le nombre de calques : dessous, actif, dessus. Mêmes performances qu'avant (tracé incrémental, zoom, annulation : voir `Pile` dans `app.js`).
+- Interface : bouton « Calques » qui ouvre un menu avec vignettes ; à l'horizontale avec les autres menus du haut, à la verticale avec les outils. Un seul calque au départ ; le menu reste simple pour un enfant.
+- Pot : outil à côté de la gomme. Un toucher remplit la zone d'un seul tenant sous le doigt (d'après ce qu'on voit, tous calques), jusqu'aux traits et au bord de la feuille visible, en passant un peu sous les traits pour ne pas laisser de liseré, et en ignorant les trous de moins de ~4 px d'écran. Le résultat est un pas vectoriel `{ t: 'pot', c, r, k }`, net à tout zoom, annulable. Moins de 150 ms sur iPhone.
+
+## 5. Sons et récompenses (`sons.js` → `Sons`, `fete.js` → `Fete`, `galerie.js` → `Galerie`)
+- `Sons.create()` → `{ actif (get/set), trace(vitesse 0..1, pinceau), silence(), forme(), fini(etoiles), clic() }`. Tout est synthétisé par Web Audio, aucun fichier. Bruit de crayon doux qui suit la vitesse ; petite note à chaque forme remplie, qui monte au fil du modèle ; courte mélodie à la fin. Le son démarre au premier toucher (règle iOS), se tait en arrière-plan. Option « Sons », active par défaut, mémorisée.
+- `Fete.forme(stage, { x, y, couleur })` : petit éclat discret quand une forme se remplit (400 ms au plus, n'empêche jamais de dessiner). `Fete.fini(conteneur, etoiles)` : étoiles et confettis de papier. Respecte `prefers-reduced-motion`.
+- `Galerie.rendre(conteneur, dessins, ouvrir)` : « Mes dessins », tous les dessins commencés ou finis, en grand, avec nom, étoiles, et au toucher : continuer, enregistrer l'image, supprimer (avec confirmation). Accessible depuis l'accueil par un bouton, absente tant qu'il n'y a aucun dessin.
+- Seuls `sons.js`, `fete.js`, `galerie.js` et `recompenses.css` sont écrits à l'étape 1 ; l'assemblage les branche.
