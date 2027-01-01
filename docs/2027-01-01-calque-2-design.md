@@ -67,3 +67,20 @@ Garde tout l'existant (`score, stars, PASS, resample, Drawing, drawStroke, exten
 
 ### `app.js`
 Relie le tout : accueil, sauvegarde, modèle SVG, mode guidé et notes, couleur Auto, export (`bounds()`), préférences (pinceau, taille par pinceau, opacité) en `localStorage`. Les canvas ont la taille de `#stage` × min(3, dpr) : pendant un zoom, on les transforme en CSS ; à la fin du geste, on repeint net.
+
+## Ajout du client (capture d'une appli de référence, « Prends exemple sur ça »)
+Arrivé pendant la construction des modules : **à réaliser à l'étape d'assemblage**, et à contrôler à la relecture. On reprend les idées, pas les dessins, personnages ni textes. Ni adversaires ni barres de concurrents : le jeu reste en solo. Les outils restent en haut et les couleurs en bas à l'horizontale, comme le client l'a demandé.
+
+1. **Loupe** (`loupe.js` → global `Loupe`, chargé avant `app.js`, ajouté à `sw.js`). Pendant un trait au doigt, un disque blanc d'environ 150 px (110 px sur petit écran), à ombre douce, montre la zone sous le doigt agrandie environ 2× : guide, encre déjà posée, trait en cours, et un petit point cerclé à l'endroit exact du tracé. Elle est dans le coin haut gauche, sous la barre du haut, et passe à droite dès que le doigt s'approche, sans sauter sans cesse d'un côté à l'autre (hystérésis). Elle apparaît après un court mouvement, pas sur un simple toucher, et disparaît au lever. Aussi pour la gomme. Pas avec le stylet ni la souris, où rien n'est caché. Réglage « Loupe » dans le menu Modèle / Options, actif par défaut et mémorisé, accessible aussi sur la page blanche. À la première apparition seulement, une courte bulle l'explique et dit où la désactiver. Coût par image faible et constant : copier un petit rectangle des canvas avec `drawImage`, et dessiner le guide au trait ; jamais repeindre le dessin.
+2. **Guide en bande rayée.** Le trait à suivre est une bande large, de l'épaisseur du pinceau actuel (bornée pour que les petits détails, comme un œil, restent lisibles), à bouts ronds, faite de segments alternés clair / foncé dans une même teinte bleue, que le trait vient recouvrir. Le départ reste visible (pastille), et la bande se dessine dans l'ordre du tracé à l'apparition. Elle doit rester distincte de la couleur Auto choisie : si celle-ci est proche du bleu du guide, prendre une autre teinte de guide. Les traits suivants restent en gris fin.
+3. **Progression.** Une vraie barre, épaisse et arrondie, qui se remplit en vert, et un compteur « 1/13 » en gros chiffres, à l'horizontale en haut (la barre s'étire dans la place libre) comme à la verticale. `#statusText` garde la phrase complète (« Trait 1 sur 13 ») pour les lecteurs d'écran et les tests. Les touches annuler et rétablir sont juste à côté du bouton retour.
+4. **Trait très lisse et plein** : bouts ronds, bords nets, épaisseur franche par défaut pour le stylo, comme un gros feutre.
+
+## Précisions ajoutées à la relecture
+- **Coins.** Un point écrit deux fois de suite dans `p` marque un vrai coin : la courbe n'est pas adoucie à travers lui. `Saisie` (dans `engine.js`) les repère sur les positions brutes.
+- **`createLive`** : `begin(step, m, loupe, haut)`, où `haut` place le trait au-dessus de `lines` dans la loupe ; `pose(ctx, step)` pose le pas rendu par `end()` sans le recalculer, avec le résultat de `drawStroke`.
+- **Zoom d'un gros dessin.** `#loin`, sous `#ink`, montre le dessin entier en plus grossier autour de l'image nette pendant un geste : jamais de blanc. Le repeint net se fait par tranches dans `app.js`, même pendant un trait ; la gomme le fait attendre.
+- **`View.create(stage, h, bord)`** : un doigt posé sur `bord` (barres, trousse) moins de 500 ms avant un autre sur la feuille compte pour le zoom.
+- **Accueil du cadrage** : la boîte réelle des traits du modèle, et non plus son carré. Le repère des données (`place`) ne change pas.
+- **Hud** : `bref`, état court pour les barres étroites. Depuis la gomme ou la pipette, le premier toucher sur Pinceaux rend le pinceau sans ouvrir le menu.
+- **Couleurs** en variables CSS simples, sans `light-dark()`, que Safari ne connaît que depuis iOS 17.5.
