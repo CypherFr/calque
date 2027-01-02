@@ -38,7 +38,7 @@
     // guide : un modèle est en cours. Les crayons et Terminer sont alors rangés.
     const s = { tool: 'pinceau', brush: Engine.BRUSHES[0].id, size: .5, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, autoColor: Couleurs.PALETTE[0][1],
       recent: [], hasModel: false, free: false, whole: false, guide: false, ghost: 0, keepLines: true, canUndo: false, canRedo: false, canClear: false,
-      status: '', bref: '', progress: null, count: '', loupe: true, lissage: .6, aide: true, sons: true, ancien: false, reel: 1, zoom: 1, atHome: true, drawing: false, scale: 0,
+      status: '', bref: '', progress: null, count: '', loupe: true, lissage: .6, dedans: false, sons: true, ancien: false, reel: 1, zoom: 1, atHome: true, drawing: false, scale: 0,
       calques: [{ id: 0, vu: true }], actif: 0, musique: true, volSons: .8, volMusique: .5, loupeStylet: false, taille: 1 / 3, acquis: [] };      // acquis : les pinceaux achetés à la boutique
     const draw = $('draw'), stage = $('stage'), names = new Map(Couleurs.PALETTE.map(([n, c]) => [c, n]));
     const tint = () => s.auto ? s.autoColor : s.color;
@@ -183,7 +183,7 @@
     $('guided').onclick = () => { change({ free: false }); closeMenus(); };
     $('free').onclick = () => { change({ free: true }); closeMenus(); };
     $('ghost').onclick = () => change({ ghost: (s.ghost + 1) % 3 });
-    for (const [id, cle] of [['keepLines', 'keepLines'], ['aideBtn', 'aide'], ['loupeBtn', 'loupe'], ['styletBtn', 'loupeStylet'], ['sonsBtn', 'sons'], ['musiqueBtn', 'musique']]) $(id).onclick = () => change({ [cle]: !s[cle] });
+    for (const [id, cle] of [['keepLines', 'keepLines'], ['aideBtn', 'dedans'], ['loupeBtn', 'loupe'], ['styletBtn', 'loupeStylet'], ['sonsBtn', 'sons'], ['musiqueBtn', 'musique']]) $(id).onclick = () => change({ [cle]: !s[cle] });
     $('reprendre').onclick = closeMenus;
     // Ouvrir son appli de musique, ou dire qu'elle joue déjà, coupe la musique du jeu, et elle seule. L'interrupteur la rallume.
     $('persoBtn').onclick = () => $('perso').showModal(); $('persoNon').onclick = () => $('perso').close();
@@ -214,7 +214,7 @@
       }
       // Terminer est à portée dès que le modèle n'est plus à suivre ; sinon, il attend dans le menu.
       const ici = s.guide ? $('menu').firstElementChild : $('top'); if ($('finish').parentNode !== ici) s.guide ? $('ghost').before($('finish')) : ici.append($('finish'));
-      for (const [id, on] of [['loupeBtn', s.loupe], ['styletBtn', s.loupeStylet], ['aideBtn', s.aide], ['sonsBtn', s.sons], ['musiqueBtn', s.musique], ['keepLines', s.keepLines]]) $(id).setAttribute('aria-checked', on);
+      for (const [id, on] of [['loupeBtn', s.loupe], ['styletBtn', s.loupeStylet], ['aideBtn', s.dedans], ['sonsBtn', s.sons], ['musiqueBtn', s.musique], ['keepLines', s.keepLines]]) $(id).setAttribute('aria-checked', on);
       $('aideBtn').hidden = !s.hasModel || s.whole || s.ancien; $('mode').hidden = !s.hasModel || s.whole || s.ancien; $('keepLines').hidden = !(rub && s.ancien);
       $('status').hidden = !s.status || !s.hasModel || freeModel; $('statusText').textContent = s.status; $('statusBref').textContent = s.bref;
       const steps = s.progress !== null && s.progress !== undefined;

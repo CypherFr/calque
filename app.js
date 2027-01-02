@@ -12,7 +12,7 @@ const dpr = () => { const s = $('stage'), p = $('paper'), q = p.clientWidth * p.
 
 /* ---------- Réglages, gardés d'une fois sur l'autre ---------- */
 // sizes : position de la réglette (0..1) pour chaque pinceau, et pour la gomme.
-const prefs = { brush: 'stylo', sizes: {}, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, recent: [], keepLines: true, lissage: .6, dernier: '', aide: true, loupe: true, sons: true, musique: true, volSons: .8, volMusique: .5, loupeStylet: false, taille: 1 / 3, loupeVue: false, gestesVus: false, bourse: {} };
+const prefs = { brush: 'stylo', sizes: {}, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, recent: [], keepLines: true, lissage: .6, dernier: '', dedans: false, loupe: true, sons: true, musique: true, volSons: .8, volMusique: .5, loupeStylet: false, taille: 1 / 3, loupeVue: false, gestesVus: false, bourse: {} };
 try {
   const o = JSON.parse(localStorage.getItem('calque')) || {};
   for (const k in prefs) if (typeof o[k] === typeof prefs[k] && Array.isArray(o[k]) === Array.isArray(prefs[k])) prefs[k] = o[k];
@@ -123,7 +123,8 @@ function cadre(d) {
   const p = place(d), marge = 4, b = boites[current.id] ||= current.strokes.reduce((b, s) => {
     guide(s).pts.forEach((v, i) => { const a = i % 2; b[a] = Math.min(b[a], v); b[a + 2] = Math.max(b[a + 2], v); }); return b;
   }, [100, 100, 0, 0]);
-  return d.bounds({ x: p.x + (b[0] - marge) * p.k, y: p.y + (b[1] - marge) * p.k, w: (b[2] - b[0] + 2 * marge) * p.k, h: (b[3] - b[1] + 2 * marge) * p.k });
+  const r = { x: p.x + (b[0] - marge) * p.k, y: p.y + (b[1] - marge) * p.k, w: (b[2] - b[0] + 2 * marge) * p.k, h: (b[3] - b[1] + 2 * marge) * p.k };
+  return guiding() ? r : d.bounds(r);      // tant qu'on suit le modèle, lui seul compte : la couleur qui dépasse ne le fait pas rapetisser
 }
 const boites = {};
 // Le dessin seul, tous calques visibles. m place la page dans le canvas.
@@ -177,13 +178,13 @@ const size = () => prefs.sizes[sizeKey()] ?? Hud.sizeOf(sizeKey());
 const width = () => Hud.width(sizeKey(), size());
 // Un tableau Expert ou une image importée a de tout petits détails : la vue s'en approche toute seule, et le pinceau s'affine pour ne pas en faire des boules.
 const detaille = () => current.niveau > 3;
-// La largeur d'un pinceau pour colorier la forme i : plus que celle de la forme si elle est mince (on ne déborde pas), et jamais énorme.
+// La largeur d'un pinceau pour colorier la forme i : environ celle de la forme si elle est mince, et jamais énorme. Quand la couleur s'arrête au bord (dedans), on voit plus large.
 const larges = {}, marge = l => Math.min(CONTOUR / 2, l * .011);      // marge : de combien la couleur déborde du modèle, pour que deux formes voisines se touchent
 const large = i => larges[current.id + i] ??= (() => { const { pts, l } = guide(current.strokes[i]); const a = aire(pts); return Math.min(15, a / l * Math.min(3.4, 1.4 + .25 * l * l / (4 * Math.PI * a)) + 2 * marge(l)); })();      // un rond demande quelques passages ; une mèche, un seul
 // En guidé, l'épaisseur vient du modèle : un contour fin pour une forme, celle du détail pour un trait ; la réglette l'augmente ou la réduit. Rend l'épaisseur en unités du modèle.
 const CONTOUR = 1.6, TRAIT = 2.2;
 function finesse(i) {
-  const { f, w, d } = current.el[i], base = f ? Math.max(large(i), prefs.aide ? 24 / place(doc()).k / v.k : 0) : w || TRAIT, b = prefs.brush;
+  const { f, w, d } = current.el[i], base = f ? Math.max(large(i) * (prefs.dedans ? 1 : .62), (prefs.dedans ? 24 : 16) / place(doc()).k / v.k) : w || TRAIT, b = prefs.brush;
   return Math.min(base * Math.max(.4, Hud.width(b, prefs.sizes[b] ?? Hud.sizeOf(b)) / BRUSHES.find(x => x.id === b).size), f ? 2.2 * base : Math.max(base, guide(d).l * .25));
 }
 const tint = () => prefs.auto ? autoColor : prefs.color;
@@ -363,7 +364,7 @@ function refresh() {
   const d = doc(), { ancien } = d, on = guiding(), total = current.strokes.length, whole = complete(current, d), n = d.guided.length, i = on ? d.next(total) : -1;
   if (on && prefs.auto) autoColor = Couleurs.trait(current, i);
   hud.set({
-    tool, brush: prefs.brush, size: size(), opacity: prefs.opacity, color: prefs.color, auto: prefs.auto, autoColor, recent: prefs.recent, loupe: prefs.loupe, lissage: prefs.lissage, aide: prefs.aide, sons: prefs.sons, musique: prefs.musique, volSons: prefs.volSons, volMusique: prefs.volMusique, loupeStylet: prefs.loupeStylet, taille: prefs.taille, guide: on, calques: d.calques, actif: d.actif,
+    tool, brush: prefs.brush, size: size(), opacity: prefs.opacity, color: prefs.color, auto: prefs.auto, autoColor, recent: prefs.recent, loupe: prefs.loupe, lissage: prefs.lissage, dedans: prefs.dedans, sons: prefs.sons, musique: prefs.musique, volSons: prefs.volSons, volMusique: prefs.volMusique, loupeStylet: prefs.loupeStylet, taille: prefs.taille, guide: on, calques: d.calques, actif: d.actif,
     hasModel: total > 0, importe: !!current.importe, free: d.free, whole, ancien, ghost, keepLines: prefs.keepLines, canUndo: d.canUndo, canRedo: d.canRedo, canClear: d.touche,
     reel: on ? finesse(i) * place(d).k / Hud.width(prefs.brush, prefs.sizes[prefs.brush] ?? Hud.sizeOf(prefs.brush)) : 1,      // pour que l'aperçu montre la vraie épaisseur
     status: whole ? `Réussi à ${d.average} %. ${ancien ? 'Continue comme tu veux !' : 'Ajoute des ombres et des détails !'}` : on ? `${current.el[i].f ? 'Forme' : 'Trait'} ${n + 1} sur ${total}` : ancien ? 'Ton dessin d’avant. Continue comme tu veux !' : 'À toi de dessiner',
@@ -505,7 +506,7 @@ function start(pt) {
     }
     let force = prefs.lissage;
     if (tool !== 'gomme' && guiding()) {
-      const i = d.next(current.strokes.length), { k } = place(d), plein = !!current.el[i].f; s.w = Math.max(.1, Math.round(finesse(i) * k * 10) / 10); if (plein) { if (prefs.aide) s.i = i; if (BRUSHES.find(b => b.id === s.t)?.prix) s.u = 1; } else s.e = permis(i); if (prefs.aide && !plein) geste.aimant = aimant(d.guide(i, s.e));
+      const i = d.next(current.strokes.length), { k } = place(d), plein = !!current.el[i].f; s.w = Math.max(.1, Math.round(finesse(i) * k * 10) / 10); if (plein) { if (prefs.dedans) s.i = i; if (BRUSHES.find(b => b.id === s.t)?.prix) s.u = 1; } else s.e = permis(i); if (!plein) geste.aimant = aimant(d.guide(i, s.e));
       force *= Math.min(1, guide(current.strokes[i]).l * k * v.k / (plein ? 1800 : 220));      // un petit sourire ne doit pas devenir tout plat
     }
     fige(); live.begin(s, m, { loupe: eye, force, aimant: geste.aimant, lignes: d.ancien && s.l, bord: s.i !== undefined ? bordDe(d.guides()[s.i]) : null }); live.extend([pt]);
@@ -683,7 +684,7 @@ const calls = {
     if (p.auto && !prefs.auto && !guiding()) autoColor = prefs.color;      // on quitte une couleur choisie à la main : Auto part d'elle
     if (p.size !== undefined) prefs.sizes[sizeKey()] = p.size;
     if (p.tool) tool = p.tool;
-    for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe', 'lissage', 'aide', 'sons', 'musique', 'volSons', 'volMusique', 'loupeStylet', 'taille']) if (p[k] !== undefined) prefs[k] = p[k];
+    for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe', 'lissage', 'dedans', 'sons', 'musique', 'volSons', 'volMusique', 'loupeStylet', 'taille']) if (p[k] !== undefined) prefs[k] = p[k];
     if (p.ghost !== undefined) ghost = p.ghost; if (p.sons !== undefined) sons.actif = p.sons; if (p.musique !== undefined) musique.actif = p.musique; if (p.volSons !== undefined) { sons.volume = p.volSons; essaie(); } if (p.volMusique !== undefined) musique.volume = p.volMusique;
     keepSoon();
     if (p.taille !== undefined) { refresh(); cale(); return; }

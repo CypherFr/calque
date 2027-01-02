@@ -216,8 +216,9 @@ test('la couleur reste dans la forme : le bord suit le modèle, se retrouve à l
   const o = Drawing.from(JSON.parse(JSON.stringify(d))); assert.ok(!JSON.stringify(d).includes('bord')); assert.equal(o.steps[0][BORD], undefined); o.guides = d.guides; o.relie(); assert.equal(o.steps[0][BORD], s[BORD]); assert.equal(o.next(1), -1);
   const c = fakeCtx(); c.closePath = c.clip = () => c.log.push(['clip']); drawStroke(c, s); assert.ok(c.log.findIndex(l => l[0] === 'clip') >= 0 && c.log.findIndex(l => l[0] === 'clip') < c.log.findIndex(l => l[0] === 'stroke'), 'pas serré');
 });
-test('la note : dedans 100, à côté moins ; le seau vaut 100', () => {
-  const n = p => { const d = modele(arc(0, 1)); return d.suivre(peint(p), 0).n; }; assert.ok(n(colo(28)) >= 97); assert.ok(n(colo(60)) < 95); assert.ok(n(colo(60)) >= 65);
+test('la note : dedans 100, un petit débord ne coûte rien, un gribouillis beaucoup ; le seau vaut 100', () => {
+  const n = p => { const d = modele(arc(0, 1)); return d.suivre({ ...peint(p), i: undefined }, 0).n; }, soigne = []; let sens = 1; for (let y = -27; y <= 27; y += 6, sens = -sens) { const x = Math.sqrt(900 - y * y); soigne.push(50 - sens * x, 50 + y, 50 + sens * x, 50 + y); }
+  assert.ok(n(soigne) >= 95, 'soigné ' + n(soigne)); assert.ok(n(colo(30)) < 92 && n(colo(30)) > 60, 'carré ' + n(colo(30))); assert.ok(n(colo(60)) < 50, 'gribouillis ' + n(colo(60)));
   const d = modele(arc(0, 1)), s = { t: 'pot', c: '#123456', w: 0, p: [], r: [arc(0, 1)] }; const e = d.suivre(s, 0); assert.ok(e.fini); assert.equal(e.n, 100); assert.equal(s.q, undefined); assert.equal(d.empty, false);
 });
 test('ce trait colorie-t-il la forme ?', () => { const g = { p: arc(0, 1), u: 1, plein: true }; assert.ok(colore(peint([50, 50]), g)); assert.equal(colore(peint([95, 95, 99, 99]), g), false); });

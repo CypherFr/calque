@@ -334,15 +334,20 @@
     else if (p.length) for (let i = 0; i < n; i++) { const x = P[2 * i], y = P[2 * i + 1]; if (x > b.x0 - R && x < b.x1 + R && y > b.y0 - R && y < b.y1 + R && auTrait(p, x, y) <= d) M[i] = 1; }
     l.set(guide, M); return M;
   }
-  // Où en est le coloriage de l'élément g ? part : de 0 à 1. reste : les cases encore à couvrir, [x, y…], de côté cote. n : la note ; on perd des points à colorier dehors.
+  // Ce qui dépasse, en parts de la forme. Un petit débord, du tiers d'un coup de pinceau, ne compte pas.
+  function deborde(traits, guide) {
+    const { cote, n } = surface(guide), r = bordDe(guide), l = traits.filter(s => !s.r && s.p.length); if (!l.length) return 0;
+    const e = max(1.2 * guide.u, 0.35 * min(...l.map(couvre))), B = l.map(s => { const R = couvre(s) / 2, p = s.p; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < p.length; i += 2) { x0 = min(x0, p[i]); x1 = max(x1, p[i]); y0 = min(y0, p[i + 1]); y1 = max(y1, p[i + 1]); } return { p, R, x0: x0 - R, y0: y0 - R, x1: x1 + R, y1: y1 + R }; });
+    const X0 = min(...B.map(b => b.x0)), X1 = max(...B.map(b => b.x1)), Y0 = min(...B.map(b => b.y0)), Y1 = max(...B.map(b => b.y1)), pas = max(1.5 * cote, Math.sqrt((X1 - X0) * (Y1 - Y0) / 2500)); let k = 0;
+    for (let y = Y0 + pas / 2; y < Y1; y += pas) for (let x = X0 + pas / 2; x < X1; x += pas) if (B.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && auTrait(b.p, x, y) <= b.R) && !contient([r], x, y) && auTrait(r, x, y) > e) k++;
+    return k * pas * pas / (n * cote * cote);
+  }
+  // Où en est le coloriage de l'élément g ? part : de 0 à 1. reste : les cases encore à couvrir, [x, y…], de côté cote. n : la note, d'après ce qui dépasse.
   function colorie(vis, g, guide) {
-    const { cote, P, n } = surface(guide), r = bordDe(guide), C = new Uint8Array(n); let long = 0, hors = 0;
-    for (const s of vis) {
-      if (s.g !== g && !(s.t === 'gomme' && s.l)) continue; const M = masque(s, guide), v = s.t === 'gomme' ? 0 : 1; for (let i = 0; i < n; i++) if (M[i]) C[i] = v;
-      if (v && !s.r && s.p.length > 2) { const q = resample(s.p, 40); for (let i = 0; i < 80; i += 2) { long += 1; if (!contient([r], q[i], q[i + 1]) && auTrait(r, q[i], q[i + 1]) > s.w * 0.3) hors += 1; } }
-    }
+    const { cote, P, n } = surface(guide), C = new Uint8Array(n), miens = vis.filter(s => s.g === g);
+    for (const s of vis) { if (s.g !== g && !(s.t === 'gomme' && s.l)) continue; const M = masque(s, guide), v = s.t === 'gomme' ? 0 : 1; for (let i = 0; i < n; i++) if (M[i]) C[i] = v; }
     const reste = []; let k = 0; for (let i = 0; i < n; i++) if (C[i]) k++; else reste.push(P[2 * i], P[2 * i + 1]);
-    return { guide, part: k / n, reste, cote, fini: k >= n * PLEINE, n: Math.round(100 - 35 * max(0, (long ? hors / long : 0) - 0.08)) };
+    const fini = k >= n * PLEINE; return { guide, part: k / n, reste, cote, fini, n: fini ? Math.round(clamp(100 - 70 * max(0, deborde(miens, guide) - 0.06), 30, 100)) : 0 };
   }
   // Ce trait colorie-t-il un peu la forme ?
   const touche = (s, guide) => s.p.length > 0 && masque(s, guide).includes(1) || (() => { for (let i = 0; i < s.p.length; i += 2) if (contient([bordDe(guide)], s.p[i], s.p[i + 1])) return true; return false; })();

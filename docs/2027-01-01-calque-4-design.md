@@ -95,3 +95,8 @@ Fait. Contrat :
 - Gain : étoiles × 10 × niveau, la différence si l'on fait mieux, un quart après « Tout effacer » et un modèle refait. Les modèles déjà finis sont payés à l'ouverture. La bourse est dans `prefs.bourse`, avec un double dans IndexedDB (clé `bourse`).
 - `pinceaux.js` ajoute les pinceaux à vendre au moteur (`Engine.ajoute`) ; pour colorier une forme, le pas porte `u: 1` et le motif ne laisse pas de trou. `boutique.js` ne connaît que ce qu'on lui donne.
 - « Page blanche » ouvre une page neuve (`page`, `page-2`…) ; les autres sont dans « Mes dessins ».
+
+## 14. Dépasser (demande du client, qui prime sur la section 10)
+- « J'aime pas du tout le truc où on peut pas dépasser » : la couleur dépasse librement, rien n'est coupé ni retiré. L'arrêt au bord reste un réglage, « Bloquer au bord » (`prefs.dedans`), coupé d'office pour tout le monde.
+- La note vient de ce qui dépasse vraiment (`deborde`, en parts de la forme) ; un petit débord ne coûte rien.
+- Le pinceau est plus fin que lorsque la couleur est bloquée. Tant qu'on suit un modèle, le cadrage ne tient compte que de lui.
