@@ -83,7 +83,7 @@
     const scale = () => s.scale || Math.min(stage.clientWidth, stage.clientHeight) / 1000 * s.zoom;
     function preview(el) {
       if (![thick, opac].includes(el)) return;
-      const box = $('preview'), k = scale(), rub = s.tool === 'gomme', w = width(rub ? 'gomme' : s.brush, s.size) * (rub ? 1 : s.reel), H = clamp(w * k + 34, 62, 170);
+      const box = $('preview'), rub = s.tool === 'gomme', w = width(rub ? 'gomme' : s.brush, s.size) * s.reel, k = rub ? scale() : Math.min(scale(), 140 / w), H = clamp(w * k + 34, 62, 170);
       box.hidden = false;
       if (rub) rond(box.firstChild, w * k); else wave(box.firstChild, 190, H, k, { t: s.brush, c: tint(), w, o: s.opacity }, (g, r) => {
         g.setTransform(r, 0, 0, r, 0, 0);

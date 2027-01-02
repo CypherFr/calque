@@ -44,18 +44,18 @@ test('événements groupés : tous les points passent', () => {
   assert.equal(b.points.length, 3);
 });
 test('pincer et déplacer : les points de la feuille restent sous les deux doigts', () => {
-  const b = banc(); b.down(1, 150, 300).at(30).down(2, 250, 320); assert.equal(b.fin(), 'start cancel');
+  const b = banc(); b.down(1, 150, 300).at(30).down(2, 250, 320); assert.equal(b.fin(), 'start');
   const p = b.page(150, 300), q = b.page(250, 320);
   // même direction entre les doigts, écart × 2,3 et déplacement
   b.at(16).move(1, 90, 250).move(2, 90 + 230, 250 + 46);
   pres(b.page(90, 250), p); pres(b.page(320, 296), q); assert.ok(Math.abs(b.n.zoom - 2.3) < 1e-9);
   b.at(16).move(1, 110, 230).move(2, 340, 276); pres(b.page(110, 230), p); pres(b.page(340, 276), q);
   assert.ok(b.vues.at(-1).moving); b.up(1, 110, 230); assert.equal(b.vues.at(-1).moving, false);
-  const n = b.vues.length; b.move(2, 10, 10).up(2, 10, 10); assert.equal(b.vues.length, n); assert.equal(b.fin(), '');
+  const n = b.vues.length; b.move(2, 10, 10).up(2, 10, 10); assert.equal(b.vues.length, n); assert.equal(b.fin(), 'move cancel');
 });
 test('2e doigt tôt (temps ou distance) : zoom ; tard : ignoré, le trait continue', () => {
-  let b = banc(); b.down(1, 100, 100).at(200).move(1, 160, 100).down(2, 200, 200); assert.equal(b.fin(), 'start move cancel');
-  b = banc(); b.down(1, 100, 100).at(900).move(1, 106, 100).down(2, 200, 200); assert.equal(b.fin(), 'start move cancel');
+  let b = banc(); b.down(1, 100, 100).at(200).move(1, 160, 100).down(2, 200, 200); assert.equal(b.fin(), 'start move'); b.at(16).move(2, 212, 200); assert.equal(b.fin(), 'cancel');
+  b = banc(); b.down(1, 100, 100).at(900).move(1, 106, 100).down(2, 200, 200); assert.equal(b.fin(), 'start move cancel start', 'une main posée, puis le stylet');
   b = banc(); b.down(1, 100, 100).at(300).move(1, 160, 100).down(2, 200, 200).move(2, 300, 300).move(1, 170, 100).up(2, 300, 300).move(1, 180, 100).up(1, 180, 100);
   assert.equal(b.fin(), 'start move end'); assert.equal(b.vues.length, 1);
 });
@@ -86,7 +86,7 @@ test('touchers brefs : 2 doigts annule, 3 rétablit, 4 rien, et la vue revient',
 test('pas de toucher bref après un pincement (même revenu au départ), un appui long ou un trait', () => {
   const b = banc(); b.down(1, 100, 100).down(2, 200, 100).at(50).move(2, 260, 100).at(50).move(2, 200, 100).up(1, 100, 100).up(2, 200, 100); assert.equal(b.fin(), 'start cancel');
   b.at(300).down(1, 100, 100).down(2, 200, 100).at(600).up(1, 100, 100).up(2, 200, 100); assert.equal(b.fin(), 'start cancel');
-  b.at(300).down(1, 100, 100).at(50).move(1, 150, 100).down(2, 200, 100).at(50).up(1, 150, 100).up(2, 200, 100); assert.equal(b.fin(), 'start move cancel');
+  b.at(300).down(1, 100, 100).at(50).move(1, 150, 100).down(2, 200, 100).at(50).up(1, 150, 100).up(2, 200, 100); assert.equal(b.fin(), 'start move end', 'un trait déjà franc est gardé');
 });
 test('pointercancel : un vrai trait est gardé, un effleurement oublié, un pincement terminé', () => {
   const b = banc(); b.down(1, 100, 100).move(1, 150, 100).cancel(1, 150, 100); assert.equal(b.fin(), 'start move end');
@@ -119,7 +119,7 @@ test('trait refusé : ni move ni end, mais deux doigts zooment', () => {
   zoom(b, 2); assert.equal(b.fin(), 'start'); assert.ok(b.n.zoom > 1.9);
 });
 test('bornes : 0,5× à 24×, et la feuille ne se perd pas', () => {
-  const b = banc(); b.n.zoomAt(100, 10, 10); assert.ok(Math.abs(b.n.zoom - 24) < 1e-9); b.n.zoomAt(1e-4); assert.ok(Math.abs(b.n.zoom - 0.5) < 1e-9);
+  const b = banc(); b.n.zoomAt(100, 10, 10); assert.ok(Math.abs(b.n.zoom - 40) < 1e-9); b.n.zoomAt(1e-4); assert.ok(Math.abs(b.n.zoom - 0.5) < 1e-9);
   for (const f of [0.5, 1, 4, 24]) for (const s of [-1, 1]) {
     b.n.reset(); b.n.zoomAt(f); b.n.pas(s * 1e5, s * 1e5, 1, 0, 0); const p = b.page(200, 350);
     assert.ok(p.x >= -1e-6 && p.x <= 1000 + 1e-6 && p.y > -130 && p.y < 1630, JSON.stringify(p));
@@ -148,7 +148,7 @@ test('l’écran tourne au milieu d’un geste', () => {
   b.move(1, 300, 300).down(2, 200, 200); assert.equal(b.fin(), ''); b.up(1, 300, 300).up(2, 200, 200).down(3, 50, 50); assert.equal(b.fin(), 'start');
   b = banc(); b.down(1, 150, 300).down(2, 250, 300).move(1, 100, 300).move(2, 300, 300); b.n.setHome(RECT, 800, 390, {});
   const v = b.n.v; assert.ok(Math.abs(b.n.zoom - 2) < 1e-9); assert.equal(b.vues.at(-1).moving, false);
-  b.move(1, 500, 100).move(2, 20, 20); pres(b.n.v, v); b.up(1, 500, 100).up(2, 20, 20); assert.equal(b.fin(), 'start cancel');
+  b.move(1, 500, 100).move(2, 20, 20); pres(b.n.v, v); b.up(1, 500, 100).up(2, 20, 20); assert.equal(b.fin(), 'start move cancel');
 });
 test('souris : dessine, n’est pas comptée comme un doigt', () => {
   const b = banc(); b.down(1, 10, 10, 'mouse').at(20).down(2, 50, 50).move(1, 60, 10, 'mouse').up(1, 60, 10, 'mouse').up(2, 50, 50); assert.equal(b.fin(), 'start move end');
@@ -162,7 +162,7 @@ test('gestes au hasard : chaque trait est terminé une fois, chaque mouvement au
       if (a < 3) { const k = j + 1, type = ['touch', 'touch', 'touch', 'pen', 'mouse'][r(5)]; bas.set(k, type); b.down(k, x, y, type); }
       else if (a === 9) [() => b.n.setHome(RECT, 300 + r(600), 300 + r(600), {}), () => b.n.reset(true), () => b.n.zoomAt(2, x, y), () => b.images()][r(4)]();
       else if (id) { const type = bas.get(id); if (a < 6) b.move(id, x, y, type); else { bas.delete(id); (a < 8 ? b.up : b.cancel)(id, x, y, type); } }
-      assert.ok(Object.values(b.n.v).every(Number.isFinite)); assert.ok(b.n.zoom > 0.4999 && b.n.zoom < 24.0001);
+      assert.ok(Object.values(b.n.v).every(Number.isFinite)); assert.ok(b.n.zoom > 0.4999 && b.n.zoom < 40.0001);
     }
     for (const [id, type] of bas) b.up(id, 1, 1, type);
     b.images(); assert.ok(b.n.vide); assert.equal(b.vues.at(-1).moving, false);
@@ -184,4 +184,25 @@ test('montrer un rectangle : rien s’il se voit, sinon un déplacement, et un z
 });
 test('un nouveau cadrage peut se faire en douceur', () => {
   const b = banc({ calme: false }), k = b.n.v.k; b.vues.length = 0; b.n.setHome(RECT, W, H, { bottom: 200 }, true); assert.equal(b.n.v.k, k); assert.ok(b.images() > 10); assert.ok(b.n.home); assert.ok(b.vues[3].moving && !b.vues.at(-1).moving);
+});
+// Un stylet à bout en mousse est un doigt pour l'écran : rien ne le distingue de la main, sauf ce qu'ils font.
+test('la main qui se pose pendant un trait ne le coupe jamais, quel que soit le moment', () => {
+  for (const quand of [0, 10, 40, 90, 200, 400]) for (const type of ['touch', 'pen']) {
+    const b = banc(); b.down(1, 100, 100, type); let x = 100; const v = b.n.v; let pose = false;
+    for (let ms = 0; ms <= 600; ms += 10) { if (!pose && ms >= quand) { pose = true; b.down(2, 300, 500).down(3, 330, 540, type === 'pen' ? 'touch' : 'mouse'); } b.at(10).move(1, x += 4, 100, type); if (pose) b.move(2, 300 + (ms % 20 ? 1 : -1), 500); }
+    b.up(1, x, 100, type).up(2, 300, 500).up(3, 330, 540, type === 'pen' ? 'touch' : 'mouse'); assert.equal(b.fin(), 'start move end', quand + ' ' + type); pres(b.n.v, v);
+  }
+});
+test('la main reste posée : chaque trait suivant part, et la page ne bouge pas', () => {
+  for (const type of ['touch', 'pen']) {
+    const b = banc(), v = b.n.v; b.down(2, 300, 500).at(700); if (type === 'touch') assert.equal(b.fin(), 'start'); b.down(1, 100, 100, type).at(20).move(1, 140, 100, type).at(100).move(1, 190, 100, type).up(1, 190, 100, type); b.fin();
+    for (let i = 0; i < 4; i++) { b.at(120).move(2, 302, 501).down(5, 350, 560).at(30).down(1, 100, 120, type).at(20).move(1, 145, 120, type).at(80).move(1, 180, 120, type).up(1, 180, 120, type).up(5, 350, 560); assert.match(b.fin(), /(^| )start move end$/, type + i); }
+    pres(b.n.v, v);
+  }
+});
+test('un gros contact est une main ; deux doigts zooment toujours, et le toucher à deux doigts annule', () => {
+  let b = banc(); const gros = (id, x, y) => b.n.down({ id, x, y, type: 'touch', t: 10000, pressure: 0, taille: 110 });
+  b.down(1, 100, 100); gros(2, 300, 500); b.at(20).move(2, 340, 540).move(1, 160, 100).up(1, 160, 100); assert.equal(b.fin(), 'start move end');
+  b = banc(); zoom(b, 3); assert.ok(Math.abs(b.n.zoom - 3) < 1e-9); b = banc(); b.down(1, 100, 100).at(30).down(2, 200, 100).at(80).up(1, 100, 100).up(2, 200, 100); assert.equal(b.fin(), 'start cancel undo');
+  b = banc(); b.down(1, 100, 100).at(30).down(2, 200, 100).at(20).down(3, 260, 130).at(60).up(1, 100, 100).up(2, 200, 100).up(3, 260, 130); assert.equal(b.fin(), 'start cancel redo');
 });

@@ -178,17 +178,29 @@ function aFond(m) {
 const guiding = () => current.strokes.length > 0 && !doc().free && !doc().ancien && !complete(current, doc());
 const sizeKey = () => tool === 'gomme' ? 'gomme' : prefs.brush;
 const size = () => prefs.sizes[sizeKey()] ?? Hud.sizeOf(sizeKey());
-const width = () => Hud.width(sizeKey(), size());
 // Un tableau Expert ou une image importée a de tout petits détails : la vue s'en approche toute seule, et le pinceau s'affine pour ne pas en faire des boules.
 const detaille = () => current.niveau > 3;
 // La largeur d'un pinceau pour colorier la forme i : environ celle de la forme si elle est mince, et jamais énorme.
 const larges = {}, marge = l => Math.min(CONTOUR / 2, l * .011);      // marge : de combien les formes coloriées dans les versions 8 à 12 dépassaient le modèle
 const large = i => larges[current.id + i] ??= (() => { const { pts, l } = guide(current.strokes[i]); const a = aire(pts); return .62 * Math.min(15, a / l * Math.min(3.4, 1.4 + .25 * l * l / (4 * Math.PI * a)) + 2 * marge(l)); })();      // un rond demande quelques passages ; une mèche, un seul
-// En guidé, l'épaisseur vient du modèle : un contour fin pour une forme, celle du détail pour un trait ; la réglette l'augmente ou la réduit. Rend l'épaisseur en unités du modèle.
-const CONTOUR = 1.6, TRAIT = 2.2;
+// La réglette est à l'échelle de ce qu'on dessine. Au milieu, l'épaisseur qui convient (base) ; en haut, un pinceau presque aussi gros que la forme ; en bas, un trait
+// d'un pixel ou deux à l'écran : plus on zoome, plus il est fin. Rend l'épaisseur, dans l'unité de bas, base et haut.
+function calibre(cle, bas, base, haut) { const s = prefs.sizes[cle] ?? Hud.sizeOf(cle), s0 = Hud.sizeOf(cle); return s < s0 ? bas * (base / bas) ** (s / s0) : base * (haut / base) ** ((s - s0) / (1 - s0)); }
+const width = () => { const c = sizeKey(), min = Hud.width(c, 0), max = Hud.width(c, 1); return calibre(c, Math.min(min, 1.2 / v.k), Hud.width(c, Hud.sizeOf(c)), Math.max(max, .35 * Math.min($('stage').clientWidth, $('stage').clientHeight) / v.k)); };
+const CONTOUR = 1.6, TRAIT = 2.2, cotes = {};
+const petitCote = i => cotes[current.id + i] ??= (() => { const { pts } = guide(current.strokes[i]); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let j = 0; j < pts.length; j += 2) { x0 = Math.min(x0, pts[j]); x1 = Math.max(x1, pts[j]); y0 = Math.min(y0, pts[j + 1]); y1 = Math.max(y1, pts[j + 1]); } return Math.min(x1 - x0, y1 - y0); })();
+// Changer de pinceau à chaque forme serait agaçant : l'élément i garde celui du précédent, sauf s'il est nettement plus petit ou plus gros. Les formes et les traits ont chacun leur suite.
+// Rend l'élément qui donne sa taille au pinceau. Toujours le même pour un modèle donné, même si l'on annule ou rouvre le dessin.
+const suites = {}, mince = i => current.el[i].f ? large(i) : current.el[i].w || TRAIT;
+function modele(i) {
+  const l = suites[current.id] ??= (() => { const vu = {}; return current.el.map((e, i) => { const s = e.f ? 'f' : 'c', r = vu[s], bas = e.f && !detaille() ? 4.3 : 0, x = r === undefined ? 0 : Math.max(bas, mince(i)) / Math.max(bas, mince(r));      // bas : vu en entier, un pinceau ne descend pas sous 16 px
+      return x >= (e.f ? .5 : .7) && x <= 2.5 ? r : vu[s] = i; }); })();
+  return l[i];
+}
+// En guidé, en unités du modèle : tout vient de la forme, ou du trait, à faire.
 function finesse(i) {
-  const { f, w, d } = current.el[i], base = f ? Math.max(large(i), 16 / place(doc()).k / v.k) : w || TRAIT, b = prefs.brush;
-  return Math.min(base * Math.max(.1, Hud.width(b, prefs.sizes[b] ?? Hud.sizeOf(b)) / BRUSHES.find(x => x.id === b).size), f ? 2.2 * base : Math.max(base, guide(d).l * .25));
+  i = modele(i); const { f, d } = current.el[i], px = 1 / place(doc()).k / v.k, base = f ? Math.max(large(i), 16 * px) : mince(i);
+  return calibre(prefs.brush, Math.min(base / 3, 1.5 * px), base, f ? Math.max(2.2 * base, .8 * petitCote(i)) : Math.max(1.5 * base, Math.min(guide(d).l * .25, 8 * base)));
 }
 const tint = () => prefs.auto ? autoColor : prefs.color;
 
@@ -237,8 +249,8 @@ function cale(doux) {
 function onView(w, moving) {
   v = w; bouge = moving; vu = performance.now(); if (laying || !current) return;
   const cost = duree();
-  // Un petit dessin se repeint tout de suite, même en route.
-  if (moving ? cost < 14 && vu - last > 130 : cost < 24) repaint();
+  // Un petit dessin se repeint tout de suite, même en route ; mais pas de près, où chaque trait couvre tout l'écran.
+  if (moving ? cost < 14 && view.zoom < 4 && vu - last > 130 : cost < 24) repaint();
   else { trouble = true; $('paper').dataset.flou = ''; if (!autour) deplie(); glisse(); veille(); }
   zoomed();
 }
@@ -247,7 +259,8 @@ function tourne(w, a) {
   v = w; bouge = false; vu = performance.now(); document.documentElement.style.setProperty('--angle', a + 'rad'); if (!current || laying) return; calee = ecran(); end();
   if (duree() > 150) { trouble = perime = true; $('paper').dataset.flou = ''; vite(); taille('live'); veille(); } else repaint(); zoomed();
 }
-const target = () => { const r = dpr(), s = $('paper'); return { k: v.k * r, x: v.x * r, y: v.y * r, r, v, W: Math.max(1, Math.round(s.clientWidth * r)), H: Math.max(1, Math.round(s.clientHeight * r)) }; };
+// De très près, tout est gros : moins de pixels n'enlèvent rien à l'œil, et le trait reste fluide.
+const target = () => { const r = dpr() * (view.zoom > 8 ? .7 : 1), s = $('paper'); return { k: v.k * r, x: v.x * r, y: v.y * r, r, v, W: Math.max(1, Math.round(s.clientWidth * r)), H: Math.max(1, Math.round(s.clientHeight * r)) }; };
 const dansLines = s => doc().ancien && s.g !== undefined;
 // Ce que coûterait un repeint complet, en ms : mesuré au dernier, et réévalué quand des traits s'ajoutent.
 const duree = () => Math.max(cost, base.n ? base.ms / base.n * doc().couches.ink.length : 0);
@@ -362,7 +375,7 @@ let tracee = null;                         // la vue pour laquelle ils sont trac
 function zoomed() {
   const s = [$('model'), $('hors')]; if (bouge && tracee && $('model').firstElementChild) { const k = v.k / tracee.k, t = `matrix(${k},0,0,${k},${v.x - tracee.x * k},${v.y - tracee.y * k})`; for (const e of s) e.style.transform = t; }
   else { tracee = { ...v }; for (const e of s) { e.style.transform = ''; e.firstElementChild?.setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.k})`); } $('model').style.setProperty('--fin', finesseGris()); }
-  hud.zoom({ zoom: view.zoom, atHome: view.home, scale: v.k });
+  damier(); hud.zoom({ zoom: view.zoom, atHome: view.home, scale: v.k });
 }
 // Autour d'un tableau, du papier que rien ne salit : il recouvre ce qui dépasse.
 function encadre(d) {
@@ -377,7 +390,7 @@ function refresh() {
   hud.set({
     tool, brush: prefs.brush, size: size(), opacity: prefs.opacity, color: prefs.color, auto: prefs.auto, autoColor, recent: prefs.recent, loupe: prefs.loupe, lissage: prefs.lissage, sons: prefs.sons, musique: prefs.musique, volSons: prefs.volSons, volMusique: prefs.volMusique, loupeStylet: prefs.loupeStylet, taille: prefs.taille, guide: on, calques: d.calques, actif: d.actif,
     hasModel: total > 0, importe: !!current.importe, free: d.free, whole, ancien, ghost, keepLines: prefs.keepLines, canUndo: d.canUndo, canRedo: d.canRedo, canClear: d.touche,
-    reel: on ? finesse(i) * place(d).k / Hud.width(prefs.brush, prefs.sizes[prefs.brush] ?? Hud.sizeOf(prefs.brush)) : 1,      // pour que l'aperçu montre la vraie épaisseur
+    reel: (on && tool !== 'gomme' ? finesse(i) * place(d).k : width()) / Hud.width(sizeKey(), size()),      // pour que l'aperçu montre la vraie épaisseur
     status: whole ? `Réussi à ${d.average} %. ${ancien ? 'Continue comme tu veux !' : 'Ajoute des ombres et des détails !'}` : on ? `${current.el[i].f ? 'Forme' : 'Trait'} ${n + 1} sur ${total}` : ancien ? 'Ton dessin d’avant. Continue comme tu veux !' : 'À toi de dessiner',
     suite: on && d.suivi(i).part >= ENTAMEE, presque: on && d.suivi(i).part >= PRESQUE,
     bref: whole ? `${d.average} %, bravo` : ancien ? 'Dessin d’avant' : '', progress: on ? (n + Math.min(.95, d.suivi(i).part)) / total : null, count: `${n + 1}/${total}`
@@ -417,7 +430,7 @@ const ecart = (a, b) => Math.hypot(...rgb(a).map((x, i) => x - rgb(b)[i]));
 const teinte = l => { const d = HUES.map(h => Math.min(...h.flatMap(c => l.map(e => ecart(c, e))))), i = d.findIndex(x => x > 95); return HUES[i < 0 ? d.indexOf(Math.max(...d)) : i]; };
 let dessous = { id: '', l: [] };           // les couleurs sous la forme à faire, prises une fois
 function bandOf(i, d) {
-  const g = guide(current.strokes[i]), { l } = g, w = finesse(i), k = place(d).k, p = place(d), { f } = current.el[i], id = [current.id, i, d.w, d.h].join();
+  const g = guide(current.strokes[i]), { l } = g, w = current.el[i].w || TRAIT, k = place(d).k, p = place(d), { f } = current.el[i], id = [current.id, i, d.w, d.h].join();
   if (dessous.id !== id) { const q = f ? surface(d.guides()[i]).P : d.guides()[i].p, n = q.length / 2; dessous = { id, l: [.12, .3, .5, .7, .88].map(t => 2 * Math.floor(t * n)).map(j => Couleurs.encre(d, q[j], q[j + 1]) || '#ffffff') }; }
   const hue = teinte([tint(), ...dessous.l]), commun = { i, g, l, w, clair: hue[0], fonce: hue[1] };
   if (f) {
@@ -444,32 +457,48 @@ function drawModel(d, on, next) {
   const key = [current.id, d.w, d.h, next, grey.length, band?.w, band?.clair, band?.faits?.length, d.steps.length, band?.reste].join();
   scene = { p, band, grey: mode === 'off' ? [] : grey, alpha: mode === 'faint' ? .4 : 1 };
   $('model').setAttribute('class', mode);
-  if ($('model').dataset.key === key) return; $('model').dataset.key = key;
-  const gris = grey.join(''), c = band?.case, e = 1 / p.k;
-  // Le masque retire du damier ce qui est déjà colorié ; la gomme le rend.
-  const ligne = s => s.r && s.t === 'pot' ? `<path fill="#000" d="${s.r.map(p => 'M' + p.join(' ') + 'Z').join('')}"/>` : `<path d="M${s.p.join(' ')}${s.p.length < 4 ? 'h.01' : ''}" stroke="${s.t === 'gomme' ? '#fff' : '#000'}" stroke-width="${s.t === 'gomme' ? s.w : couvre(s)}"/>`;
+  if ($('model').dataset.key === key) return damier(); $('model').dataset.key = key;
+  const gris = grey.join('');
   const o = bouge && tracee || v; $('model').innerHTML = `<g transform="translate(${o.x} ${o.y}) scale(${o.k})"><g transform="translate(${p.x} ${p.y}) scale(${p.k})"><g class="avenir"><path d="${gris}"/><path d="${gris}"/></g>${
-    band?.plein ? `<defs><pattern id="damier" width="${2 * c}" height="${2 * c}" patternUnits="userSpaceOnUse"><path fill="${band.clair}" d="M0 0h${2 * c}v${2 * c}H0z"/><path fill="${band.fonce}" d="M0 0h${c}v${2 * c}h${c}v-${c}H0z"/></pattern>${
-      band.faits.length ? `<mask id="fait" maskUnits="userSpaceOnUse" x="-50" y="-50" width="200" height="200"><path fill="#fff" d="M-50-50h200v200h-200z"/><g fill="none" transform="scale(${e}) translate(${-p.x} ${-p.y})">${band.faits.map(ligne).join('')}</g></mask>` : ''}</defs><g${band.faits.length ? ' mask="url(#fait)"' : ''}><path class="damier" fill="url(#damier)" d="${band.plein}"/></g>` : ''}${
+    band?.plein ? `<path class="damier" fill="#0000" d="${band.plein}"/>` : ''}${
     band && !band.plein ? `<g class="band" stroke-width="${band.w}"><path style="stroke:${band.clair}"/><path style="stroke:${band.fonce}"/></g>` : ''}</g></g>`;
   if (band && !band.plein) { const [clair, fonce] = $('model').querySelectorAll('.band path'), [a, b] = rayures(band); clair.setAttribute('d', a); fonce.setAttribute('d', b); }
+  damier();
 }
-// Le damier de la forme à faire, moins ce qui est déjà colorié, aux pixels de la feuille : la loupe n'a plus qu'à le recopier à chaque image.
-function voile(band, p) {
-  const cle = [m.k, m.x, m.y].join(); if (band.voile?.cle === cle) return band.voile; if (band.voile) band.voile.c.width = 0;
+// Le damier de la forme à faire, moins ce qui est déjà colorié : un canvas, jamais plus grand que l'écran. En SVG, avec un masque, Safari le calculait à la taille
+// de la forme entière, énorme de près. La loupe le recopie. peint : la vue M pour laquelle il est tracé, sa place (x, y), et s'il est coupé par le bord de l'écran.
+let peint = { cle: '' };
+function voile(band, p, M) {
+  const cle = [$('model').dataset.key, M.k, M.x, M.y, M.W, M.H].join(); if (peint.cle === cle) return peint;
   const q = band.g.pts; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); y0 = Math.min(y0, q[i + 1]); y1 = Math.max(y1, q[i + 1]); }
-  const X = a => (a * p.k + p.x) * m.k + m.x, Y = a => (a * p.k + p.y) * m.k + m.y, x = Math.max(0, Math.floor(X(x0)) - 1), y = Math.max(0, Math.floor(Y(y0)) - 1), c = document.createElement('canvas'), h = c.getContext('2d'); c.width = Math.max(1, Math.min(m.W, Math.ceil(X(x1)) + 1) - x); c.height = Math.max(1, Math.min(m.H, Math.ceil(Y(y1)) + 1) - y);
+  const X = a => (a * p.k + p.x) * M.k + M.x, Y = a => (a * p.k + p.y) * M.k + M.y, x = Math.max(0, Math.floor(X(x0)) - 1), y = Math.max(0, Math.floor(Y(y0)) - 1), c = $('voile'), h = c.getContext('2d'), W = Math.max(1, Math.min(M.W, Math.ceil(X(x1)) + 1) - x), H = Math.max(1, Math.min(M.H, Math.ceil(Y(y1)) + 1) - y);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } else { h.setTransform(1, 0, 0, 1, 0, 0); h.globalCompositeOperation = 'source-over'; h.clearRect(0, 0, W, H); }
   const t = document.createElement('canvas'), s = t.getContext('2d'); t.width = t.height = 2; s.fillStyle = band.clair; s.fillRect(0, 0, 2, 2); s.fillStyle = band.fonce; s.fillRect(0, 0, 1, 1); s.fillRect(1, 1, 1, 1);
-  h.setTransform(p.k * m.k, 0, 0, p.k * m.k, X(0) - x, Y(0) - y); const f = h.createPattern(t, 'repeat'); f.setTransform(new DOMMatrix([band.case, 0, 0, band.case, 0, 0])); h.imageSmoothingEnabled = false; h.fillStyle = f; h.fill(path(band.plein));
-  h.setTransform(m.k, 0, 0, m.k, m.x - x, m.y - y); h.lineCap = h.lineJoin = 'round'; h.globalCompositeOperation = 'destination-out'; h.fillStyle = h.strokeStyle = '#000';
-  for (const s of band.faits) { if (s.t === 'gomme') continue; h.beginPath(); if (s.t === 'pot') { for (const p of s.r) { h.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) h.lineTo(p[i], p[i + 1]); h.closePath(); } h.fill(); continue; } h.lineWidth = couvre(s); h.moveTo(s.p[0], s.p[1]); for (let i = 0; i < s.p.length; i += 2) h.lineTo(s.p[i], s.p[i + 1]); h.stroke(); }
-  return band.voile = { cle, c, x, y };
+  h.setTransform(p.k * M.k, 0, 0, p.k * M.k, X(0) - x, Y(0) - y); const f = h.createPattern(t, 'repeat'); f.setTransform(new DOMMatrix([band.case, 0, 0, band.case, 0, 0])); h.imageSmoothingEnabled = false; h.fillStyle = f; h.fill(path(band.plein));
+  // Ce qui est colorié s'enlève ; là où la gomme est passée depuis, le damier revient : il faut alors préparer les traits à part.
+  const l = band.faits, part = l.some(s => s.t === 'gomme') && document.createElement('canvas'), g = part ? part.getContext('2d') : h; if (part) { part.width = W; part.height = H; }
+  g.setTransform(M.k, 0, 0, M.k, M.x - x, M.y - y); g.lineCap = g.lineJoin = 'round'; g.fillStyle = g.strokeStyle = '#000';
+  for (const s of l) {
+    g.globalCompositeOperation = part && s.t !== 'gomme' ? 'source-over' : 'destination-out'; g.beginPath();
+    if (s.t === 'pot') { for (const p of s.r) { g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.closePath(); } g.fill('evenodd'); continue; }
+    g.lineWidth = s.t === 'gomme' ? s.w : couvre(s); g.moveTo(s.p[0], s.p[1]); for (let i = 0; i < s.p.length; i += 2) g.lineTo(s.p[i], s.p[i + 1]); g.stroke();
+  }
+  if (part) { h.setTransform(1, 0, 0, 1, 0, 0); h.globalCompositeOperation = 'destination-out'; h.drawImage(part, 0, 0); part.width = 0; }
+  const coupe = X(x0) < 0 || Y(y0) < 0 || X(x1) > M.W || Y(y1) > M.H; return peint = { cle, c, x, y, M, coupe, quand: performance.now() };
+}
+// Pose le damier à l'écran. Pendant un geste, son image suit la vue ; on ne le retrace, de temps en temps, que s'il en manque un bout ou s'il devient flou.
+function damier() {
+  const c = $('voile'), { p, band } = scene, oui = !!band?.plein; c.hidden = !oui; if (!oui) { peint = { cle: '' }; return; }
+  const e = $('paper'), r = (bouge ? .5 : 1) * target().r, M = { k: v.k * r, x: v.x * r, y: v.y * r, W: Math.round(e.clientWidth * r), H: Math.round(e.clientHeight * r) };
+  const { x, y, M: o, r: q } = peint, suit = bouge && o && peint.cle.startsWith($('model').dataset.key + ','), z = suit ? v.k * q / o.k : 1;
+  if (!suit || ((peint.coupe || z > 1.5) && performance.now() - peint.quand > 200)) { voile(band, p, M).r = r; Object.assign(c.style, { left: peint.x / r + 'px', top: peint.y / r + 'px', width: c.width / r + 'px', height: c.height / r + 'px', transform: '' }); return; }
+  c.style.transform = `matrix(${z},0,0,${z},${v.x + (x - o.x) / q * z - x / q},${v.y + (y - o.y) / q * z - y / q})`;
 }
 // Le même modèle, tracé dans un canvas dont le repère est celui de la page.
 function modelOn(g) {
   const { p, band, grey, alpha } = scene; g.save(); g.translate(p.x, p.y); g.scale(p.k, p.k); g.globalAlpha = alpha; contours(g, grey, .9 * finesseGris()); g.globalAlpha = 1;
   if (band?.plein) {      // le damier, préparé une fois pour tout le trait
-    const { c, x, y } = voile(band, p), T = g.getTransform(), e = T.a / (p.k * m.k); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = VOILE; g.drawImage(c, T.e - (p.x * m.k + m.x - x) * e, T.f - (p.y * m.k + m.y - y) * e, c.width * e, c.height * e);
+    if (!peint.cle) damier(); const { c, x, y, M } = peint, T = g.getTransform(), e = T.a / (p.k * M.k); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = VOILE; g.drawImage(c, T.e - (p.x * M.k + M.x - x) * e, T.f - (p.y * M.k + M.y - y) * e, c.width * e, c.height * e);
   } else if (band) { const [a, b] = band.traces ||= rayures(band).map(d => new Path2D(d)); for (const [c, q] of [[band.clair, a], [band.fonce, b]]) { g.lineCap = q === b ? 'butt' : 'round'; g.strokeStyle = c; g.lineWidth = band.w; g.stroke(q); } }
   g.restore();
 }
@@ -515,7 +544,7 @@ function start(pt) {
   if (tool === 'pipette') geste.c = prise(pt);
   else if (tool === 'pot') { if (prefs.auto) autoColor = autoPot(pt); geste.c = tint(); }
   else {
-    const s = geste.s = { t: 'gomme', c: '#000000', w: Math.round(width() * 10) / 10, p: [], ...(d.actif ? { k: d.actif } : {}) };
+    const s = geste.s = { t: 'gomme', c: '#000000', w: Math.max(.02, Math.round(width() * 100) / 100), p: [], ...(d.actif ? { k: d.actif } : {}) };
     // Tant que le modèle n'est pas fini, ce qu'on gomme est à refaire. Ensuite, la gomme n'enlève que de l'encre. Dans un dessin ancien, on choisit.
     if (tool === 'gomme') { if (d.ancien ? !prefs.keepLines : !s.k && !complete(current, d)) s.l = 1; }
     else {
@@ -524,13 +553,13 @@ function start(pt) {
     }
     let force = prefs.lissage;
     if (tool !== 'gomme' && guiding()) {
-      const i = d.next(current.strokes.length), { k } = place(d), plein = !!current.el[i].f; s.w = Math.max(.1, Math.round(finesse(i) * k * 10) / 10); if (plein) { if (BRUSHES.find(b => b.id === s.t)?.prix) s.u = 1; } else s.e = permis(i); if (!plein) geste.aimant = aimant(d.guide(i, s.e));
-      force *= Math.min(1, guide(current.strokes[i]).l * k * v.k / (plein ? 1800 : 220));      // un petit sourire ne doit pas devenir tout plat
+      const i = d.next(current.strokes.length), { k } = place(d), plein = !!current.el[i].f; s.w = Math.max(.02, Math.round(finesse(i) * k * 100) / 100); if (plein) { if (BRUSHES.find(b => b.id === s.t)?.prix) s.u = 1; } else s.e = permis(i); if (!plein) geste.aimant = aimant(d.guide(i, s.e));
+      force *= Math.min(1, guide(current.strokes[i]).l * k * v.k / 220);      // un petit sourire ne doit pas devenir tout plat
     }
     fige(); live.begin(s, m, { loupe: eye, force, aimant: geste.aimant, lignes: d.ancien && s.l }); live.extend([pt]);
   }
   hud.set({ drawing: true, autoColor });
-  if (eye) loupe.start(onScreen(pt), hud.insets(), magnify, () => {
+  if (eye) loupe.start(onScreen(pt), hud.insets(), magnify, { vue: view.zoom, trait: geste.s ? geste.s.w * v.k : 0 }, () => {
     if (!prefs.loupeVue && !loupe.parle) { prefs.loupeVue = true; keep(); loupe.dire(`La loupe montre ce que ton doigt cache. À régler dans le menu.`, hud.insets()); }
   });
 }
@@ -656,7 +685,7 @@ function verse(pt, c) {
   if (dehors(doc(), { x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y })) return refresh();
   if (guiding()) return remplit(pt, c);
   if (trouble && (perime || presque !== v)) vite();
-  const d = doc(), r = dpr(), W = m.W / r, H = m.H / r, e = Math.min(r, Math.sqrt(5.5e5 / (W * H))), cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), ici = surFeuille(pt);
+  const d = doc(), { r } = m, W = m.W / r, H = m.H / r, e = Math.min(r, Math.sqrt(5.5e5 / (W * H))), cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), ici = surFeuille(pt);
   cv.width = Math.round(W * e); cv.height = Math.round(H * e); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
   for (const id of COUCHES) if ($(id).width > 1) g.drawImage($(id), 0, 0, cv.width, cv.height);
   const X = ici.x * e, Y = ici.y * e, N = Math.round(9 * e), coin = [Math.floor(X) - N, Math.floor(Y) - N], lit = (q = g) => q.getImageData(...coin, 2 * N + 1, 2 * N + 1).data, traits = d.ancien && $('lines').width > 1 ? contoursDe(cv) : null;

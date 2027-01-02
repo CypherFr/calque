@@ -4,10 +4,14 @@
 // Tout le reste (noyau, app, moteur) travaille dans le repère de la feuille, droit ; seuls scene() et feuille() passent de l'un à l'autre.
 // calc (géométrie) et noyau (machine à états) ne touchent pas au DOM ; create les branche sur la scène.
 (function (root) {
-  const MIN = 0.5, MAX = 24;       // zoom permis, par rapport à l'accueil
+  const MIN = 0.5, MAX = 40;       // zoom permis, par rapport à l'accueil
   const TOT = 250, COURT = 12;     // un 2e doigt posé avant TOT ms, ou sur un trait de moins de COURT px, lance le zoom
   const JEU = 3, BREF = 400;       // px ignorés avant de bouger la vue ; durée maximale d'un toucher bref (ms)
   const PAUME = 2000;              // après le stylet, un doigt seul ne dessine pas (ms)
+  // La main de qui tient un stylet. REPOS : après le stylet, tout ce qui touche est la main, pas un zoom (ms). GROSSE : un contact de cette largeur est une main (px).
+  // POSEE : un doigt immobile depuis ce temps est une main posée, le suivant dessine (ms). Un 2e contact n'est un doigt qui zoome que s'il bouge de BOUGE px,
+  // au plus tard juste après que le premier en a tracé FRANC ; sinon c'est une main, et le trait continue.
+  const REPOS = 500, GROSSE = 75, POSEE = 500, BOUGE = 8, FRANC = 40;
   const JOINT = 500;               // un doigt posé à côté de la feuille depuis moins longtemps que ça peut zoomer (ms) ; au-delà, c'est une main qui tient l'appareil
   const TOURNE = 0.16, DROIT = 0.13;      // on ne tourne qu'au-delà de 9° ; relâchée à moins de 7° d'un quart de tour, la feuille s'y cale
   const AIMANT = 0.1;              // relâché à moins de 10 % de l'accueil : on y retourne
@@ -117,6 +121,13 @@
       geste.n = Math.max(geste.n, d.length);
       const q = calc.prise(d); prise = { p: calc.page(v, q.x, q.y), r: q.r, k: v.k };
     }
+    // Un 2e contact attend qu'on sache ce que c'est. oui : deux doigts, le trait à peine commencé s'efface ; non : une main, qu'on oublie jusqu'à ce qu'elle se lève.
+    function tranche(oui) {
+      const q = avec('attend'), s = trait(); if (!q.length) return;
+      if (!oui || !s) { for (const p of q) p.role = 'paume'; return; }
+      const l = [s, ...q], ici = l.map(p => [p.x, p.y]); for (const p of l) { p.role = 'doigt'; [p.x, p.y] = p.de; } h.cancel(); saisir();      // le zoom part d'où étaient les doigts quand le 2e s'est posé
+      l.forEach((p, i) => { [p.x, p.y] = ici[i]; }); if (l.some(p => p.loin > JEU)) { geste.actif = true; geste.loin ||= l.some(p => p.loin > COURT); suit(); }
+    }
     function retirer(p, t) {
       pts.delete(p.id);
       if (p.role !== 'doigt' && p.role !== 'mort') return;
@@ -151,10 +162,12 @@
           const libre = ![...pts.values()].some(q => q.role !== 'paume');
           pts.set(e.id, p); if (libre) commencer(p, 'paume');
         } else if (s) {
-          pts.set(e.id, p);
-          if (s.type !== 'touch' || (e.t - s.t0 >= TOT && s.loin >= COURT)) return;
-          s.role = p.role = 'doigt'; h.cancel(); saisir();
-        } else {
+          const age = e.t - s.t0, autre = avec('attend').length; pts.set(e.id, p); if (s.type !== 'touch') return;
+          if (!autre && s.loin < COURT && (s.taille >= GROSSE && !(p.taille >= GROSSE) || age >= POSEE)) { s.role = 'paume'; h.cancel(); return commencer(p, 'doigt'); }      // la main était là avant le stylet
+          if (age >= TOT && s.loin >= COURT || p.taille >= GROSSE) return;
+          p.role = 'attend'; p.de = [p.x, p.y]; if (!autre) { s.de = [s.x, s.y]; s.franc = 0; } if (autre) tranche(true);
+        } else if (e.t - stylet < REPOS || stylet > 0 && p.taille >= GROSSE) pts.set(e.id, p);
+        else {
           const libre = ![...pts.values()].some(q => q.role !== 'paume') && e.t - stylet >= PAUME;
           pts.set(e.id, p); p.role = 'doigt';
           if (libre) commencer(p, 'doigt'); else saisir();
@@ -166,7 +179,12 @@
         const p = pts.get(e.id); if (!p) return;
         p.x = e.x; p.y = e.y; if (e.pressure !== undefined) p.pressure = e.pressure;
         for (const q of suite) p.loin = Math.max(p.loin, Math.hypot(q.x - p.x0, q.y - p.y0));
-        if (p.role === 'trait') return h.move(suite.map(q => point(p, q)));
+        if (p.role === 'attend' && p.loin > BOUGE) {
+          const s = trait(); if (!avec('paume').length) tranche(true);
+          else if (s && s.loin >= COURT) tranche(false);
+          else { if (s) { s.role = 'paume'; h.cancel(); } fixer(); p.role = h.start(point(p, { ...p, x: p.x0, y: p.y0 })) === false ? 'doigt' : 'trait'; }      // une main est déjà posée : pas de zoom, c'est celui qui bouge qui dessine
+        }
+        if (p.role === 'trait') { if (p.loin >= FRANC && avec('attend').length) { p.franc ||= e.t; if (e.t - p.franc >= 60) tranche(false); } return h.move(suite.map(q => point(p, q))); }
         if (p.role !== 'doigt' || !prise) return;
         if (p.loin > JEU) geste.actif = true;
         if (p.loin > COURT) geste.loin = true;
@@ -174,12 +192,14 @@
       },
       // La feuille a tourné sous les doigts : leurs nouvelles places, d'un coup.
       poses(l) { if (!prise) return; for (const q of l) { const p = pts.get(q.id); if (p) { p.x = q.x; p.y = q.y; } } geste.actif = geste.loin = true; suit(); },
+      get hesite() { return avec('attend').length ? [...pts.values()].filter(p => p.role === 'trait' || p.role === 'attend').map(p => p.id) : []; },
       get doigts() { return prise ? avec('doigt').map(p => p.id) : []; },
       // Un autre cadrage, avec la vue qui lui correspond : rien ne bouge à l'écran.
       recadre(neuf, w) { geler(); c = neuf; v = calc.borne(w, c); bouge = false; },
       up(e) {
         if (e.type === 'pen') stylet = e.t;
         const p = pts.get(e.id); if (!p) return;
+        if (p.role === 'trait' || p.role === 'attend') tranche(trait()?.loin < COURT);      // un toucher à deux doigts
         if (p.role === 'trait') {
           if (e.x !== p.x || e.y !== p.y) h.move([point(p, { ...e, pressure: p.pressure })]);
           pts.delete(e.id); h.end();
@@ -188,13 +208,14 @@
       cancel(e) {
         if (e.type === 'pen') stylet = Math.max(stylet, e.t);
         const p = pts.get(e.id); if (!p) return;
+        if (p.role === 'trait' || p.role === 'attend') tranche(false);
         if (p.role === 'trait') couper(p);
         if (geste) geste.loin = true;
         retirer(p, e.t);
       },
       // L'écran change sous les doigts : on termine proprement et on attend qu'ils se lèvent.
       interrompre() {
-        const s = trait(); if (s) couper(s);
+        const s = trait(); tranche(false); if (s) couper(s);
         for (const p of pts.values()) if (p.role === 'doigt') p.role = 'mort';
         if (geste) geste.loin = true;
         lacher(false);
@@ -203,6 +224,7 @@
       oublier(garde = () => false) { for (const p of [...pts.values()]) if (!garde(p)) api.cancel({ ...p, t: p.t0 }); },
       get occupe() { return !!trait() || !!prise; },
       get vide() { return !pts.size; },
+      connait: id => pts.has(id),
 
       // anime : la vue rejoint son nouveau cadrage en douceur.
       setHome(rect, W, H, insets, anime, a = 0) {
@@ -253,11 +275,13 @@
       const b = mesure(); if (b.w !== boite.w || b.h !== boite.h) n.interrompre();
       boite = b;
     }
-    const lis = e => { const p = { x: e.clientX - boite.x, y: e.clientY - boite.y }; if (e.pointerType === 'touch') bruts.set(e.pointerId, p); return { id: e.pointerId, type: e.pointerType, ...calc.feuille(p, boite, f, a), pressure: e.pressure, t: e.timeStamp }; };
+    const lis = e => { const p = { x: e.clientX - boite.x, y: e.clientY - boite.y }; if (e.pointerType === 'touch') bruts.set(e.pointerId, p); return { id: e.pointerId, type: e.pointerType, ...calc.feuille(p, boite, f, a), pressure: e.pressure, taille: Math.max(e.width || 0, e.height || 0), t: e.timeStamp }; };
     // Deux doigts qui pivotent font pivoter la feuille, passé un petit angle pour ne pas gêner le zoom. Pendant le geste elle garde sa taille ; elle couvre de nouveau toute la scène au lever.
+    let depart = null;      // l'angle des deux doigts quand le 2e s'est posé, le temps de savoir si c'en est un
+    function part() { const l = n.hesite; if (l.length !== 2) return; const [p, q] = l.map(id => bruts.get(id)); if (p && q) depart = { id: l.join(), dir: Math.atan2(q.y - p.y, q.x - p.x) }; }
     function pivote() {
       const l = n.doigts.map(id => [id, bruts.get(id)]).filter(q => q[1]); if (l.length < 2) return void (tour = null);
-      const [[i, p], [j, q]] = l, dir = Math.atan2(q.y - p.y, q.x - p.x), id = i + ',' + j; if (tour?.id !== id) return void (tour = { id, dir, a, actif: false });
+      const [[i, p], [j, q]] = l, dir = Math.atan2(q.y - p.y, q.x - p.x), id = i + ',' + j; if (tour?.id !== id) { tour = { id, dir: depart?.id === id ? depart.dir : dir, a, actif: false }; depart = null; }
       const ecarte = Math.atan2(Math.sin(dir - tour.dir), Math.cos(dir - tour.dir)); if (!tour.actif) { if (Math.abs(ecarte) < TOURNE || ecart(p, q) < 50) return; tour.actif = true; tour.dir += Math.sign(ecarte) * TOURNE; }
       a = entier(tour.a + dir - tour.dir); incline(); n.poses(l.map(([id, p]) => ({ id, ...calc.feuille(p, boite, f, a) })));
     }
@@ -284,17 +308,19 @@
       n.oublier(p => p.type !== 'touch' || p.t0 >= leve);
       try { stage.setPointerCapture(e.pointerId); } catch {}
       if (e.pointerType === 'touch') for (const q of voisins.values()) if (e.timeStamp - q.t < JOINT) { rejoints.add(q.id); n.down(q, true); }
-      voisins.clear(); n.down(lis(e)); pivote();      // l'angle de départ des deux doigts
+      voisins.clear(); n.down(lis(e)); part(); pivote();      // l'angle de départ des deux doigts
     });
     // Un pincement peut commencer par un doigt sur la trousse ou une barre : posé juste avant l'autre, ce doigt zoome aussi et n'appuie sur rien.
-    const voisins = new Map, rejoints = new Set; let muet = -1e9;
+    const voisins = new Map, rejoints = new Set, mains = new Set; let muet = -1e9, crayon = -1e9;      // mains : la main posée sur une barre pendant qu'on dessine au stylet, elle n'appuie sur rien
     if (bord) {
-      sur(bord, 'pointerdown', e => { if (e.pointerType === 'touch' && !stage.contains(e.target) && !e.target.closest?.('.menu,.slide,dialog')) voisins.set(e.pointerId, lis(e)); });
+      sur(document, 'pointerdown pointermove pointerup', e => { if (e.pointerType === 'pen' && stage.contains(e.target)) crayon = e.timeStamp; });
+      sur(bord, 'pointerdown', e => { if (e.pointerType === 'touch' && !stage.contains(e.target) && e.timeStamp - crayon < 200) { mains.add(e.pointerId); return; } if (e.pointerType === 'touch' && !(Math.max(e.width, e.height) >= GROSSE) && !stage.contains(e.target) && !e.target.closest?.('.menu,.slide,dialog')) voisins.set(e.pointerId, lis(e)); });
       sur(document, 'pointermove', e => { const q = voisins.get(e.pointerId); if (q) Object.assign(q, { x: lis(e).x, y: lis(e).y }); if (rejoints.has(e.pointerId)) { n.move(lis(e)); pivote(); } });
-      sur(document, 'pointerup pointercancel', e => { voisins.delete(e.pointerId); if (rejoints.delete(e.pointerId)) { muet = e.timeStamp; e.type === 'pointerup' ? n.up(lis(e)) : n.cancel(lis(e)); } if (!stage.contains(e.target)) bruts.delete(e.pointerId); lache(); });
+      sur(document, 'pointerup pointercancel', e => { if (mains.delete(e.pointerId)) muet = e.timeStamp; voisins.delete(e.pointerId); if (rejoints.delete(e.pointerId)) { muet = e.timeStamp; e.type === 'pointerup' ? n.up(lis(e)) : n.cancel(lis(e)); } if (!stage.contains(e.target)) bruts.delete(e.pointerId); lache(); });
       bord.addEventListener('click', e => { if (e.timeStamp - muet < 400 && !stage.contains(e.target)) { e.stopPropagation(); e.preventDefault(); } }, { capture: true, signal: fin.signal });
     }
     sur(stage, 'pointermove', e => {
+      if (e.pointerType === 'pen' && e.buttons & 1 && !n.connait(e.pointerId) && !bouton(e)) { try { stage.setPointerCapture(e.pointerId); } catch {} return n.down(lis(e)); }      // le système a coupé le trait, mais le stylet est toujours posé : on reprend
       const tous = e.getCoalescedEvents?.() || [];
       const l = (tous.length ? tous : [e]).map(lis); n.move(lis(e), l); if (e.pointerType === 'touch') pivote();
     });

@@ -55,6 +55,8 @@ async function lance(b, name, opts, f) {
     // Un point dans la i-ième forme, le plus loin possible de son bord, pour y verser le seau.
     dans: i => p.evaluate(i => { const e = MODELS.find(m => m.id === sessionStorage.getItem('ouvert')).el[i], m = document.querySelector('#model g g').getScreenCTM(); if (!e.f) return null; const q = guide(e.d).pts, X = q.filter((_, j) => !(j % 2)), Y = q.filter((_, j) => j % 2), g = document.createElement('canvas').getContext('2d'), P = new Path2D(e.d), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y); let bon = null, r = -1; for (let a = .5; a < 24; a++) for (let b = .5; b < 24; b++) { const x = x0 + (x1 - x0) * a / 24, y = y0 + (y1 - y0) * b / 24; if (!g.isPointInPath(P, x, y)) continue; let d = 1e9; for (let j = 0; j < q.length; j += 4) d = Math.min(d, Math.hypot(q[j] - x, q[j + 1] - y)); if (d > r) { r = d; bon = [x, y]; } } return [bon[0] * m.a + m.e, bon[1] * m.d + m.f]; }, i),
     // La forme ou la ligne à faire maintenant, quel que soit le modèle.
+    // Un endroit de la forme encore en damier, bien large, ou null.
+    blanc: () => p.evaluate(() => { const c = document.getElementById('voile'), r = c.getBoundingClientRect(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, a = (x, y) => x >= 0 && y >= 0 && x < c.width && y < c.height && d[4 * (y * c.width + x) + 3] > 200; for (const e of [16, 8, 5]) for (let y = e; y < c.height; y += 4) for (let x = e; x < c.width; x += 4) if (a(x, y) && a(x - e, y) && a(x + e, y) && a(x, y - e) && a(x, y + e) && a(x - e, y - e) && a(x + e, y + e)) return [r.left + x * r.width / c.width, r.top + y * r.height / c.height]; return null; }),
     passe: async () => { if (await p.isVisible('#suite')) await p.tap('#suite'); },      // le joueur décide que la forme lui va
     suite: () => p.evaluate(() => { const i = parseInt(document.getElementById('count').textContent) - 1, f = document.querySelector('#model .damier'); if (f) return zigzag(f.getAttribute('d'), finesse(i)); const e = document.querySelector('#model .band path'), m = e.getScreenCTM(), l = e.getTotalLength(); return Array.from({ length: 41 }, (_, k) => { const q = e.getPointAtLength(l * k / 40).matrixTransform(m); return [q.x, q.y]; }); }),
     spot: (x, y) => p.evaluate(([x, y]) => { const q = new DOMPoint(x, y).matrixTransform(document.querySelector('#model g g').getScreenCTM()); return [q.x, q.y]; }, [x, y]),   // un point du modèle (0..100), à l'écran
@@ -103,8 +105,8 @@ parcours.guide = [COUCHE, async ({ p, menu, ferme, couleur, pipette, stroke, tou
     await stroke([[90, 200], [130, 160], [90, 120]]); assert.equal(await status(), await ou(1)); assert.equal(await p.textContent('#note'), 'Colorie la forme en damier'); assert.ok(await dark('ink') > 300, 'le trait a été supprimé'); await p.tap('#undo'); assert.equal(await dark('ink'), 0);
   });
   await step('une forme se colorie en plusieurs fois, sans rien remplir toute seule ; finie, elle laisse la place à la suivante', async () => {
-    const [x, y, c] = await dedans(0), passes = () => p.evaluate(() => document.querySelectorAll('#fait g path').length); assert.equal(await p.locator('#model circle').count(), 0); assert.equal(await passes(), 0);
-    await stroke(await guide(0, { a: 0, b: .25 })); assert.equal(await status(), await ou(1)); const n = await dark('ink'); assert.ok(n > 500); assert.equal(await passes(), 1, 'le damier reste sous la couleur'); await p.waitForTimeout(200); await shot('2-morceau');
+    const [x, y, c] = await dedans(0), damier = () => p.evaluate(() => { const c = document.getElementById('voile'), a = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < a.length; i += 4) if (a[i] > 128) n++; return n; }), plein = await damier(); assert.equal(await p.locator('#model circle').count(), 0); assert.ok(plein > 1000);
+    await stroke(await guide(0, { a: 0, b: .25 })); assert.equal(await status(), await ou(1)); const n = await dark('ink'); assert.ok(n > 500); assert.ok(await damier() < plein * .95, 'le damier reste sous la couleur'); await p.waitForTimeout(200); await shot('2-morceau');
     await stroke(await guide(0, { a: 1, b: .2 })); assert.equal(await status(), await ou(2)); assert.ok(proche(await pixel('ink', x, y), c)); assert.match(await p.textContent('#note'), /^\d+ (Superbe|Très bien)$/);
     await p.tap('#undo'); assert.equal(await status(), await ou(1)); assert.ok(Math.abs(await dark('ink') - n) < 20); await p.tap('#redo'); assert.equal(await status(), await ou(2)); assert.ok(proche(await pixel('ink', x, y), c)); await shot('3-note');
   });
@@ -146,7 +148,7 @@ parcours.guide = [COUCHE, async ({ p, menu, ferme, couleur, pipette, stroke, tou
 }];
 
 // Chaque modèle se termine, d'un trait par élément, et le résultat ressemble à son illustration.
-const LOTS = 9; for (let lot = 0; lot < LOTS; lot++) parcours['modeles' + (lot + 1)] = [COUCHE, async ({ p, passe, dans, contour, touch, menu, ferme, couleur, pipette, stroke, guide, status, step }) => {
+const LOTS = 9; for (let lot = 0; lot < LOTS; lot++) parcours['modeles' + (lot + 1)] = [COUCHE, async ({ p, passe, blanc, dans, contour, touch, menu, ferme, couleur, pipette, stroke, guide, status, step }) => {
   const ids = await p.evaluate(([lot, n]) => MODELS.filter((_, i) => i % n === lot).map(m => [m.id, m.el.length]), [lot, LOTS]); await p.emulateMedia({ reducedMotion: 'reduce' });
   await step(ids.length + ' modèles se colorient au doigt jusqu’au bout ; au seau, ils ressemblent à leur illustration', async () => {
     for (const [id, n] of ids) {
@@ -156,7 +158,7 @@ const LOTS = 9; for (let lot = 0; lot < LOTS; lot++) parcours['modeles' + (lot +
       // Le tour à la main, puis le seau dedans ; un trait fin, pour qu'il reste quelque chose à remplir.
       await p.evaluate(() => { for (const b of ['stylo']) document.querySelector(`[data-brush=${b}]`).click(); }); const box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 20);
       for (let i = await p.evaluate(id => aFond(MODELS.find(m => m.id === id)) ? 1 : 0, id); i < n; i++) { const q = await dans(i), avant = await status(); if (!q) { await stroke(await guide(i, { w: .6, n: 44 })); if (await status() === avant) await passe(); assert.notEqual(await status(), avant, `${id} : ligne ${i}`); continue; }
-        await stroke(await contour(i)); if (await status() !== avant) continue; await p.evaluate(() => document.querySelector('[data-tool=pot]').click()); const v = await dans(i); await touch('touchStart', v); await touch('touchEnd'); await p.evaluate(() => { if (document.querySelector('[data-tool=pot]').getAttribute('aria-pressed') === 'true') document.getElementById('brushBtn').click(); }); if (await status() === avant) await passe(); assert.notEqual(await status(), avant, `${id} : le seau ne finit pas ${i}, ${await p.textContent('#toast')}`); }
+        await stroke(await contour(i)); if (await status() !== avant) continue; await p.evaluate(() => document.querySelector('[data-tool=pot]').click()); const v = await dans(i); await touch('touchStart', v); await touch('touchEnd'); for (let k = 0, v; k < 4 && await status() === avant && (v = await blanc()); k++) { await touch('touchStart', v); await touch('touchEnd'); } await p.evaluate(() => { if (document.querySelector('[data-tool=pot]').getAttribute('aria-pressed') === 'true') document.getElementById('brushBtn').click(); }); if (await status() === avant) await passe(); assert.notEqual(await status(), avant, `${id} : le seau ne finit pas ${i}, ${await p.textContent('#toast')}`); }
       await p.evaluate(() => { if (document.querySelector('[data-tool=pot]').getAttribute('aria-pressed') === 'true') document.getElementById('brushBtn').click(); });
       assert.match(await status(), /^Réussi/); await wait(350); await p.waitForFunction(() => document.getElementById('resetView').hidden && !document.getElementById('paper').dataset.flou);
       const d = await p.evaluate(id => {      // part des pixels du modèle dont la couleur est fausse
@@ -312,7 +314,7 @@ parcours.formes = [COUCHE, async ({ p, menu, ferme, couleur, pipette, touch, str
     } await p.evaluate(() => document.querySelector('[data-brush=stylo]').click());
   });
   await step('le modèle reste au-dessus du dessin, le trait en cours au-dessus du modèle, et la loupe montre pareil', async () => {
-    assert.deepEqual(await p.evaluate(() => [...document.getElementById('paper').children].map(e => e.id)), ['loin', 'sous', 'ink', 'model', 'live', 'lines', 'hors']);
+    assert.deepEqual(await p.evaluate(() => [...document.getElementById('paper').children].map(e => e.id)), ['loin', 'sous', 'ink', 'voile', 'model', 'live', 'lines', 'hors']);
     await stroke(await guide(0, { n: 80 })); const g = await guide(1, { n: 60 }); await touch('touchStart', g[0]); for (const q of g.slice(1, 30)) await touch('touchMove', q); await wait(250); await shot('42-loupe');
     const [clair, fonce] = await p.evaluate(() => { const c = document.querySelector('#loupe canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let a = 0, b = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 2] > 200 && d[i] < 190) a++; if (d[i] > 180 && d[i + 2] < 110) b++; } return [a, b]; }); assert.ok(clair > 100, 'pas de bande dans la loupe'); assert.ok(fonce > 1000, 'pas de dessin dans la loupe'); await touch('touchEnd');
   });
@@ -673,6 +675,40 @@ parcours.attend = [COUCHE, async ({ p, stroke, status, shot, step }) => {
   await step('tout couvert, la suite vient d’elle-même', async () => { await stroke(await presque(1, 1)); assert.match(await status(), /^Forme 3/); });
 }];
 
+// Le stylet et la main en même temps : le trait ne se coupe pas, la page ne bouge pas, les boutons sous la main n'appuient sur rien.
+parcours.main = [COUCHE, async ({ p, guide, status, zoom, shot, step }) => {
+  const e = (t, type, id, x, y, plus = {}) => p.evaluate(([t, type, id, x, y, plus]) => { const c = plus.sur ? document.querySelector(plus.sur) : document.getElementById('stage'); c.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: id, pointerType: type, isPrimary: id === 9, button: t === 'pointermove' ? -1 : 0, buttons: t === 'pointerup' ? 0 : 1, pressure: .5, width: plus.w || 20, height: plus.w || 20, clientX: x, clientY: y })); }, [t, type, id, x, y, plus]);
+  const traits = () => p.evaluate(() => { let n = 0; while (!document.getElementById('undo').disabled) { document.getElementById('undo').click(); n++; } for (let i = 0; i < n; i++) document.getElementById('redo').click(); return n; });
+  for (const [nom, type] of [['un stylet en mousse', 'touch'], ['un vrai stylet', 'pen']]) await step(nom + ' : la main se pose, glisse, se relève, et les traits restent entiers', async () => {
+    await p.evaluate(() => openDrawing('soleil')); await wait(300); const o = await p.evaluate(() => { const r = document.querySelector('#model .damier').getBoundingClientRect(); return [r.x + r.width * .3, r.y + r.height * .4]; }), n0 = await traits(), dep = await p.evaluate(() => document.querySelector('#model g').getAttribute('transform'));
+    for (let k = 0; k < 3; k++) { const y = o[1] + 22 * k; await e('pointerdown', type, 9, o[0], y); if (!k) { await e('pointerdown', 'touch', 2, 640, 330); await e('pointerdown', 'touch', 3, 680, 350, { w: 90 }); } for (let i = 1; i <= 16; i++) { await e('pointermove', type, 9, o[0] + i * 6, y); await e('pointermove', 'touch', 2, 640 + (i % 3), 330); } await e('pointerup', type, 9, o[0] + 96, y); }
+    assert.equal(await traits() - n0, 3, 'des traits coupés ou perdus'); assert.equal(await p.evaluate(() => document.querySelector('#model g').getAttribute('transform')), dep, 'la page a bougé'); await e('pointerup', 'touch', 2, 640, 330); await e('pointerup', 'touch', 3, 680, 350); assert.equal(await traits() - n0, 3, 'la main a annulé'); await shot('123-main-' + type);
+    await p.evaluate(() => { while (!document.getElementById('undo').disabled) document.getElementById('undo').click(); });
+  });
+  await step('le système coupe le stylet sans qu’il se lève : le dessin reprend', async () => {
+    await wait(700); await e('pointerdown', 'pen', 9, 380, 150); for (let i = 1; i < 10; i++) await e('pointermove', 'pen', 9, 380 + 5 * i, 150); await e('pointercancel', 'pen', 9, 425, 150); for (let i = 10; i < 20; i++) await e('pointermove', 'pen', 9, 380 + 5 * i, 150); await e('pointerup', 'pen', 9, 475, 150); assert.equal(await traits(), 2);
+  });
+}];
+
+// La réglette est à l'échelle de la forme : du pinceau géant au trait d'un pixel, et la ligne à suivre, elle, ne bouge pas.
+parcours.reglette = [COUCHE, async ({ p, touch, stroke, guide, menu, shot, step }) => {
+  const regle = async h => { const b = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(b.x + b.width / 2, b.y + (h ? 6 : b.height - 6)); await wait(60); }, px = i => p.evaluate(i => finesse(i) * document.querySelector('#model g g').getScreenCTM().a, i);
+  await step('d’une forme à l’autre, le pinceau ne change que si elle est nettement plus grosse ou plus petite', async () => {
+    const r = await p.evaluate(() => { const out = []; for (const m of MODELS) { openDrawing(m.id); let avant = null, n = 0, change = 0, faux = 0; for (let i = 0; i < m.el.length; i++) { if (!m.el[i].f) continue; const w = finesse(i), g = guide(m.el[i].d), t = g.l; if (avant !== null) { n++; if (Math.abs(w / avant - 1) > .01) { change++; if (m.niveau < 4 && w / avant > .55 && w / avant < 1.8) faux++; } } avant = w; } out.push([m.id, n, change, faux]); } return out; });
+    const [n, c, f] = [1, 2, 3].map(k => r.reduce((a, x) => a + x[k], 0)); assert.ok(c > 20, 'mesure vide'); console.log(`    pinceau changé ${c} fois sur ${n}`); assert.equal(f, 0, JSON.stringify(r.filter(x => x[3]))); assert.ok(c < n * .3, `${c} sur ${n}`); await p.evaluate(() => openDrawing('soleil')); await menu('#back');
+  });
+  await step('une grande forme : de presque aussi gros qu’elle à un ou deux pixels', async () => {
+    await p.tap('[data-id=soleil]'); const t = await p.evaluate(() => { const r = document.querySelector('#model .damier').getBoundingClientRect(); return Math.min(r.width, r.height); }); await regle(1); await shot('120-geant'); const g = await px(0); assert.ok(g > t * .6 && g < t, `${g} pour ${t}`); await stroke(await guide(0, { n: 30 })); await p.tap('#undo'); await regle(0); const f = await px(0); assert.ok(f < 2.5, 'fin : ' + f); await shot('121-fin'); await menu('#back');
+  });
+  await step('sur un tableau Expert zoomé à fond, le pinceau reste fin, et la loupe claire', async () => {
+    await p.evaluate(() => openDrawing('sorciere')); await wait(300); const z = () => p.evaluate(() => parseInt(document.querySelector('#resetView span').textContent)); for (let i = 0; i < 5; i++) { await touch('touchStart', [380, 200], [480, 200]); for (let k = 1; k < 9; k++) await touch('touchMove', [380 - 14 * k, 200], [480 + 14 * k, 200]); await touch('touchEnd'); await wait(150); }
+    assert.ok(await z() >= 3900, await z()); for (const i of [1, 9, 20, 40]) { const f = await px(i); assert.ok(f < 4, i + ' fin : ' + f); } await shot('122-pres'); await p.tap('#resetView'); await wait(400); await menu('#back');
+  });
+  await step('la ligne à suivre garde son épaisseur, quelle que soit celle du pinceau', async () => {
+    await p.tap('[data-id=soleil]'); for (let k = 0; k < 5; k++) { await stroke(await guide(k)); if (parseInt(await p.textContent('#count')) === k + 1) await p.tap('#suite'); } const w = () => p.getAttribute('#model .band', 'stroke-width'); await regle(1); const a = await w(); await regle(0); assert.ok(+a > 1); assert.equal(await w(), a);
+  });
+}];
+
 // Un doigt toujours décalé, comme sur un vrai téléphone : aucun détail ne doit bloquer.
 parcours.decale = [COUCHE, async ({ p, passe, menu, stroke, guide, status, total, shot, step }) => {
   for (const id of ['renard', 'chat', 'panda']) await step(id + ', le doigt décalé de 12 px', async () => {
@@ -772,7 +808,7 @@ parcours.pause = [COUCHE, async ({ p, menu, ferme, touch, stroke, guide, status,
   });
   await step('la loupe au doigt et au stylet se règlent à part', async () => {
     const on = () => p.evaluate(() => document.getElementById('loupe').classList.contains('on')), stylet = async () => { await p.evaluate(() => { const s = document.getElementById('stage'), e = (t, x, y) => s.dispatchEvent(new PointerEvent(t, { pointerId: 77, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, cancelable: true, pressure: .5 })); e('pointerdown', 400, 200); e('pointermove', 410, 210); }); await wait(80); const r = await on(); await p.evaluate(() => document.getElementById('stage').dispatchEvent(new PointerEvent('pointercancel', { pointerId: 77, pointerType: 'pen', clientX: 410, clientY: 210, bubbles: true }))); return r; };
-    assert.equal(await stylet(), false); await p.tap('#menuBtn'); await p.tap('#styletBtn'); await p.tap('#loupeBtn'); await ferme(); assert.equal(await stylet(), true); await wait(2100); await touch('touchStart', [400, 200]); await wait(80); assert.equal(await on(), false); await touch('touchEnd'); await p.tap('#menuBtn'); await p.tap('#loupeBtn'); await p.tap('#styletBtn'); await ferme();
+    assert.equal(await stylet(), false); await wait(250); await p.tap('#menuBtn'); await p.tap('#styletBtn'); await p.tap('#loupeBtn'); await ferme(); assert.equal(await stylet(), true); await wait(2100); await touch('touchStart', [400, 200]); await wait(80); assert.equal(await on(), false); await touch('touchEnd'); await p.tap('#menuBtn'); await p.tap('#loupeBtn'); await p.tap('#styletBtn'); await ferme();
   });
   await step('la taille des boutons : plus grands ou plus petits, tout tient, et l’on dessine toujours juste', async () => {
     const mesure = () => p.evaluate(() => { const r = e => document.getElementById(e).getBoundingClientRect(), o = r('outils'), t = r('top'); return { b: r('menuBtn').width, bas: o.bottom, droite: t.right, col: t.left - o.right }; }); const a = await mesure(); assert.ok(Math.abs(a.b - 44) < .6, a.b);

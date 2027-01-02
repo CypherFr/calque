@@ -118,3 +118,10 @@ Fait. Contrat :
 ## 18. Rien ne se fait à la place du joueur (demande du client)
 - Une forme n'est finie que lorsqu'elle est couverte en entier (trame de 2 500 cases au lieu de 420) ; une ligne, à 97 %. Plus aucune miette n'est comblée d'office (`s.q` ne sert plus qu'aux dessins déjà faits).
 - « Suivant » apparaît en haut dès que la forme est entamée, et passe au vert à 96 %. Il pose un pas `{ t: 'suite', a: part }` : il ne dessine rien, s'annule comme un trait, et la note tient compte du blanc laissé.
+
+## 19. Loupe, zoom profond, taille du pinceau, stylet et main
+- **Loupe** : `grossit(vue, trait, d)`. Plus la page est zoomée, moins elle grossit, et le trait n'y prend jamais plus de la moitié du disque.
+- **Lissage** : de nouveau celui de la v4 sur les formes (il avait été divisé jusqu'à trois en v8).
+- **De près** (jusqu'à 4000 %) : le damier est un canvas limité à l'écran (`#voile`, `damier()`) et non plus un SVG masqué ; rien n'est repeint en route au-delà de 400 % ; 1,4 pixel par point au-delà de 800 %.
+- **Réglette** (`calibre`) : au milieu, l'épaisseur qui convient à la forme ; en haut, presque la forme entière ; en bas, 1,5 px à l'écran. `modele(i)` : le pinceau garde sa taille d'une forme à l'autre, sauf si elle est deux fois plus petite ou 2,5 fois plus grosse. La ligne à suivre a toujours l'épaisseur du modèle.
+- **Stylet et main** (`view.js`) : pendant un trait, le 2e contact attend qu'on sache ce que c'est ; il ne zoome que s'il bouge vraiment. Une main déjà posée, un gros contact, ou tout toucher moins de 0,5 s après le stylet ne zoome ni n'annule. Marche aussi pour un stylet en mousse, que l'écran voit comme un doigt. Si le système coupe le stylet encore posé, le trait reprend.
