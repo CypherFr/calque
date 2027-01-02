@@ -40,7 +40,7 @@
   function ajoute(liste) { for (const { rendu: r, ...b } of liste) { for (const q of [r, r.u]) if (q?.plein) q.draw = plein; RENDU[b.id] = r; BRUSHES.push(b); } }
   // Demi-épaisseur réelle d'un trait, et le rectangle qu'il occupe (gardé : un pas ajouté ne change plus).
   const reach = s => (s.w || 0) / 2 * (rendu(s).r || 1) * (s.f && rendu(s).f ? max(1, ...s.f) : 1);
-  // BORD : le contour d'où ce pas ne sort pas (la forme qu'on colorie). Il se déduit du modèle : il n'est pas enregistré, seul s.i, le numéro de l'élément, l'est.
+  // BORD : le contour d'où ce pas ne sort pas. Seuls des dessins des versions 8 à 12 en ont : depuis, la couleur dépasse librement. Il se déduit du modèle : il n'est pas enregistré, seul s.i, le numéro de l'élément, l'est.
   const BORD = Symbol('bord'), boxes = new WeakMap();
   function box(s) {
     let b = boxes.get(s); const n = s.p?.length || 0;
@@ -952,7 +952,7 @@
 
   // Le trait en cours. Les parties stables s'ajoutent une fois pour toutes ; seul le bout provisoire est refait, dans son petit rectangle.
   function createLive({ sous, ink, lines, live }) {
-    let s, m, deux, b, C, saisie, raf = 0, faits, F, teinte, dernier, css, bec, copie, copier, attire, pret, clos;
+    let s, m, deux, b, C, saisie, raf = 0, faits, F, teinte, dernier, css, bec, copie, copier, attire, pret;
     const tuiles = new Tuiles(), g2 = cv => { const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; return g; };
     const cadre = (T, r) => {      // rectangle en pixels entiers autour d'échantillons, dans le canvas
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const a of T) { x0 = min(x0, a.x); x1 = max(x1, a.x); y0 = min(y0, a.y); y1 = max(y1, a.y); }
@@ -962,12 +962,10 @@
 
     // force : le lissage, de 0 à 1. loupe : le trait sera montré par peek(). La gomme garde alors une copie de ce qu'elle va effacer.
     // aimant : (x, y) => [x, y], le point attiré vers la ligne à suivre (voir aimant). lignes : la gomme efface aussi dans lines.
-    // bord : le contour d'où le trait ne sort pas.
-    function begin(step, vue, { loupe, force, aimant, lignes, bord } = {}) {
+    function begin(step, vue, { loupe, force, aimant, lignes } = {}) {
       if (s) cancel(); deux = !!lignes;
-      s = step; m = { ...vue }; b = rendu(s); pret = null; attire = aimant; clos = bord;
+      s = step; m = { ...vue }; b = rendu(s); pret = null; attire = aimant;
       css = m.k * (live.clientWidth || live.width) / live.width;      // px CSS par unité
-      if (s.t !== 'gomme') { const e = css / m.k, l = []; if (clos) for (let i = 0; i < clos.length; i += 2) l.push(((clos[i] * m.k + m.x) * e).toFixed(1) + ' ' + ((clos[i + 1] * m.k + m.y) * e).toFixed(1)); live.style.clipPath = clos ? `path("M${l.join('L')}Z")` : ''; }
       saisie = Saisie(s, css, force); faits = 0; C = courbe(s, m.k);
       dernier = bec = null; tuiles.reset(); copier = !!loupe && s.t === 'gomme';
       if (copier) {
@@ -1029,7 +1027,7 @@
     function pose(ctx, step) {
       ctx.setTransform(m.k, 0, 0, m.k, m.x, m.y); if (pret !== step || step.r || step.q || step.h) return drawStroke(ctx, step);
       const z = zone(ctx, step, m, F.c); if (z.w <= 0 || z.h <= 0) return;
-      ctx.save(); if (step[BORD]) serre(ctx, step[BORD]); ctx.globalAlpha *= (step.o ?? 1) * (b.a || 1); etale(ctx, F, teinte, m, [z.x, z.y, z.x + z.w, z.y + z.h]); ctx.restore();
+      ctx.save(); ctx.globalAlpha *= (step.o ?? 1) * (b.a || 1); etale(ctx, F, teinte, m, [z.x, z.y, z.x + z.w, z.y + z.h]); ctx.restore();
     }
 
     function champDirect(bout) {
@@ -1072,7 +1070,7 @@
       }
       pose(g, ink); entre?.();
       if (s && s.t !== 'gomme') {
-        g.save(); if (clos) { g.setTransform(m.k * z, 0, 0, m.k * z, (m.x - x) * z, (m.y - y) * z); serre(g, clos); g.setTransform(1, 0, 0, 1, 0, 0); } g.globalAlpha = (s.o ?? 1) * (b.a || 1);
+        g.save(); g.globalAlpha = (s.o ?? 1) * (b.a || 1);
         if (b.champ) {
           const c = F.c, a = max(0, floor(X / c) - 1), e = max(0, floor(Y / c) - 1), A = min(F.w, ceil((X + W) / c) + 1), E = min(F.h, ceil((Y + H) / c) + 1), cv = tampon(A - a + 2, E - e + 2), q = cv.getContext('2d');
           q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, A - a + 2, E - e + 2); F.couleur(q, 0, 0, a, e, A, E, teinte, m);
@@ -1086,7 +1084,7 @@
       if (lines.width > 1) pose(g, lines);
     }
 
-    function stop() { cancelAnimationFrame(raf); raf = 0; if (s && s.t !== 'gomme') { net(); live.style.opacity = live.style.clipPath = ''; } s = null; dernier = null; }
+    function stop() { cancelAnimationFrame(raf); raf = 0; if (s && s.t !== 'gomme') { net(); live.style.opacity = ''; } s = null; dernier = null; }
     function end() {
       if (!s) return null;
       saisie.refais();
