@@ -379,6 +379,7 @@ function refresh() {
     hasModel: total > 0, importe: !!current.importe, free: d.free, whole, ancien, ghost, keepLines: prefs.keepLines, canUndo: d.canUndo, canRedo: d.canRedo, canClear: d.touche,
     reel: on ? finesse(i) * place(d).k / Hud.width(prefs.brush, prefs.sizes[prefs.brush] ?? Hud.sizeOf(prefs.brush)) : 1,      // pour que l'aperçu montre la vraie épaisseur
     status: whole ? `Réussi à ${d.average} %. ${ancien ? 'Continue comme tu veux !' : 'Ajoute des ombres et des détails !'}` : on ? `${current.el[i].f ? 'Forme' : 'Trait'} ${n + 1} sur ${total}` : ancien ? 'Ton dessin d’avant. Continue comme tu veux !' : 'À toi de dessiner',
+    suite: on && d.suivi(i).part >= ENTAMEE, presque: on && d.suivi(i).part >= PRESQUE,
     bref: whole ? `${d.average} %, bravo` : ancien ? 'Dessin d’avant' : '', progress: on ? (n + Math.min(.95, d.suivi(i).part)) / total : null, count: `${n + 1}/${total}`
   });
   drawModel(d, on, i); encadre(d);
@@ -587,6 +588,13 @@ function end() {
   }
   bilan(reussi, rate, pt);
 }
+// « Suivant » : le joueur a décidé que cette forme lui va, même s'il reste du blanc. Rien n'est rempli ni retouché.
+function passer() {
+  const d = doc(), g = d.next(current.strokes.length); if (geste || !guiding() || g < 0 || d.suivi(g).part < ENTAMEE) return;
+  const b = box({ p: d.guides()[g].p, w: 0 }), c = d.visible().findLast(s => s.g === g && s.c)?.c || current.el[g].c || '#000', s = d.passe(g); if (s.h) { pen.setTransform(m.k, 0, 0, m.k, m.x, m.y); drawStroke(pen, s); }
+  bilan({ g, n: s.n, s: { c } }, false, { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
+}
+const ENTAMEE = .03, PRESQUE = .96;        // à partir de quand « Suivant » se propose, puis se met en avant
 // Le seau a rempli la forme g.
 function pose1(s, pt, g) {
   const d = doc(), { n, fini } = d.suivre(s, g); pen.setTransform(m.k, 0, 0, m.k, m.x, m.y); drawStroke(pen, s); if (!prefs.auto) recente(s.c); bilan(fini ? { g, n, s } : null, false, pt);
@@ -710,7 +718,7 @@ function vignette(c, id) {
 const calls = {
   boutique: showBoutique,
   calque, vignette,
-  undo: () => step(true), redo: () => step(false), clear: () => $('ask').showModal(), oublie: () => $('oter').showModal(), back: showHome, finish, resetView: () => view.reset(true),
+  undo: () => step(true), redo: () => step(false), clear: () => $('ask').showModal(), oublie: () => $('oter').showModal(), back: showHome, finish, suite: passer, resetView: () => view.reset(true),
   change(p) {
     if (p.auto && !prefs.auto && !guiding()) autoColor = prefs.color;      // on quitte une couleur choisie à la main : Auto part d'elle
     if (p.size !== undefined) prefs.sizes[sizeKey()] = p.size;

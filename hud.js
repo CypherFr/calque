@@ -188,7 +188,7 @@
     // Ouvrir son appli de musique, ou dire qu'elle joue déjà, coupe la musique du jeu, et elle seule. L'interrupteur la rallume.
     $('persoBtn').onclick = () => $('perso').showModal(); $('persoNon').onclick = () => $('perso').close();
     for (const e of [...document.querySelectorAll('#perso a'), $('persoDeja')]) e.addEventListener('click', () => { change({ musique: false }); $('perso').close(); });
-    for (const a of ['undo', 'redo', 'clear', 'oublie', 'finish', 'back', 'resetView']) $(a).onclick = () => { closeMenus(); h[a]?.(); };
+    for (const a of ['undo', 'redo', 'clear', 'oublie', 'finish', 'suite', 'back', 'resetView']) $(a).onclick = () => { closeMenus(); h[a]?.(); };
     // Quand la hauteur manque, les calques passent dans la ligne du haut, pour que la réglette garde une vraie course.
     // Les boutons à la taille choisie (s.taille, de 0 à 1 : de 0,8 à 1,4 fois), tant que la colonne tient dans la hauteur.
     let echelle = 0;
@@ -218,6 +218,7 @@
         if (b) { const x = b.offsetLeft - pencils.offsetLeft; pencils.scrollLeft = clamp(pencils.scrollLeft, x + b.offsetWidth - pencils.clientWidth + 12, x - 12); }
       }
       // Terminer est à portée dès que le modèle n'est plus à suivre ; sinon, il attend dans le menu.
+      $('suite').hidden = !s.suite; $('suite').classList.toggle('pret', !!s.presque);
       const ici = s.guide ? $('menu').firstElementChild : $('top'); if ($('finish').parentNode !== ici) s.guide ? $('ghost').before($('finish')) : ici.append($('finish'));
       for (const [id, on] of [['loupeBtn', s.loupe], ['styletBtn', s.loupeStylet], ['sonsBtn', s.sons], ['musiqueBtn', s.musique], ['keepLines', s.keepLines]]) $(id).setAttribute('aria-checked', on);
       $('mode').hidden = !s.hasModel || s.whole || s.ancien; $('keepLines').hidden = !(rub && s.ancien);

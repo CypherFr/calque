@@ -207,9 +207,12 @@ test('une forme se colorie : rien ne se remplit seul, elle est finie quand elle 
   const d = modele(arc(0, 1)), a = peint(colo(30, 50, 50, 0, .45)), b = peint(colo(30, 50, 50, .45, 1)); let e = d.suivre(a, 0); assert.equal(e.fini, false); assert.ok(e.part > .3 && e.part < .65, e.part); assert.equal(a.r, undefined); assert.equal(d.next(1), 0);
   e = d.suivre(b, 0); assert.ok(e.fini); assert.deepEqual([b.g, b.v, b.m, b.n], [0, 2, 1, e.n]); assert.equal(b.r, undefined); assert.equal(d.next(1), -1); d.undo(); assert.equal(d.next(1), 0); assert.equal(d.visible().length, 1); d.redo(); assert.equal(d.next(1), -1);
 });
-test('le contour seul ne finit pas une forme ; une mèche se fait d’un passage ; les miettes oubliées se remplissent', () => {
+test('le contour seul ne finit pas une forme ; une mèche se fait d’un passage ; presque finie, elle attend le joueur', () => {
   const d = modele(arc(0, 1)); assert.equal(d.suivre(peint(arc(0, 1), { w: 3 }), 0).fini, false); const fin = [...line(10, 48, 90, 48), ...line(90, 52, 10, 52), 10, 48], f = modele(fin); assert.ok(f.suivre(peint(line(10, 50, 90, 50), { w: 6 }), 0).fini);
-  const m = modele(arc(0, 1)), s = peint(colo(30, 50, 50, 0, .84)); if (m.suivre(s, 0).fini) { assert.ok(s.q.p.length > 0 && s.q.p.length < 2 * 50); assert.ok(s.q.c > 1 && s.q.c < 4); assert.ok(s.q.r.length > 20, "les miettes sortent de la forme"); } else assert.fail('pas finie');
+  // Presque tout est couvert : la forme attend. C'est « Suivant » qui la quitte, et rien n'est rempli à la place du joueur.
+  const m = modele(arc(0, 1)), s = peint(colo(30, 50, 50, 0, .93)), e = m.suivre(s, 0); assert.ok(e.part > .85 && e.part < 1, e.part); assert.equal(e.fini, false); assert.equal(s.q, undefined); assert.equal(m.next(1), 0);
+  const q = m.passe(0); assert.equal(m.next(1), -1); assert.equal(s.q, undefined); assert.equal(q.q, undefined); assert.equal(q.r, undefined); assert.deepEqual(q.p, []); assert.ok(q.n > 50 && q.n < 101, q.n); const o = Drawing.from(JSON.parse(JSON.stringify(m))); o.guides = m.guides; assert.equal(o.next(1), -1);
+  const c = fakeCtx(), n = c.log.length; drawStroke(c, q); assert.equal(c.log.length, n); m.undo(); assert.equal(m.next(1), 0); assert.equal(m.visible().length, 1); m.redo(); m.add({ t: 'gomme', w: 200, l: 1, p: [0, 50, 100, 50] }); assert.equal(m.next(1), 0, 'gommée, elle est à refaire');
 });
 test('la couleur reste dans la forme : le bord suit le modèle, se retrouve à la réouverture, et n’est pas enregistré', () => {
   const d = modele(arc(0, 1)), s = peint(colo(45)); d.suivre(s, 0); assert.ok(Math.abs(aire(s[BORD]) / (Math.PI * 900) - 1) < .03); assert.ok(box(s).x0 > 19 && box(s).x1 < 81, 'box ' + box(s).x0);

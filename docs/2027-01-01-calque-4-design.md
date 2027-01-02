@@ -114,3 +114,7 @@ Fait. Contrat :
 - Mesures (processeur ralenti 4 fois, sans carte graphique, tableau Expert à 192 traits) : 27 → 17 ms par image en traçant avec la loupe, 27 → 17 ms en zoomant, 130-430 → moins de 60 ms au lever du doigt. `colorie` garde son résultat par forme et ne note que sur demande ; la loupe recopie un damier préparé (`voile`) ; pendant un geste, le damier et le cadre sont déplacés en CSS ; canvas à 2 pixels par point au plus.
 - Autour d'un tableau (modèles à grand fond), rien ne se peint : `Drawing.limite`, et un papier par-dessus (`#hors`).
 - La réglette descend à quelques pixels d'écran quelle que soit la forme. Le frottement du pinceau est un bruit brun, grave et bien plus bas.
+
+## 18. Rien ne se fait à la place du joueur (demande du client)
+- Une forme n'est finie que lorsqu'elle est couverte en entier (trame de 2 500 cases au lieu de 420) ; une ligne, à 97 %. Plus aucune miette n'est comblée d'office (`s.q` ne sert plus qu'aux dessins déjà faits).
+- « Suivant » apparaît en haut dès que la forme est entamée, et passe au vert à 96 %. Il pose un pas `{ t: 'suite', a: part }` : il ne dessine rien, s'annule comme un trait, et la note tient compte du blanc laissé.
