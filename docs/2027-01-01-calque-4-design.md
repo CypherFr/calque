@@ -125,3 +125,7 @@ Fait. Contrat :
 - **De près** (jusqu'à 4000 %) : le damier est un canvas limité à l'écran (`#voile`, `damier()`) et non plus un SVG masqué ; rien n'est repeint en route au-delà de 400 % ; 1,4 pixel par point au-delà de 800 %.
 - **Réglette** (`calibre`) : au milieu, l'épaisseur qui convient à la forme ; en haut, presque la forme entière ; en bas, 1,5 px à l'écran. `modele(i)` : le pinceau garde sa taille d'une forme à l'autre, sauf si elle est deux fois plus petite ou 2,5 fois plus grosse. La ligne à suivre a toujours l'épaisseur du modèle.
 - **Stylet et main** (`view.js`) : pendant un trait, le 2e contact attend qu'on sache ce que c'est ; il ne zoome que s'il bouge vraiment. Une main déjà posée, un gros contact, ou tout toucher moins de 0,5 s après le stylet ne zoome ni n'annule. Marche aussi pour un stylet en mousse, que l'écran voit comme un doigt. Si le système coupe le stylet encore posé, le trait reprend.
+
+## 20. Pointes arrondies, pinceau plus fin (demande du client)
+- `pointes.js`, chargé après `models.js` : 420 bouts pointus arrondis dans 25 modèles, sans changer ni l'ordre ni le nombre des éléments. Un dessin neuf les prend (`mv: 2`), un dessin commencé avant garde les anciennes formes (`epoque()` dans `app.js`).
+- La réglette descend à 0,6 px d'écran.

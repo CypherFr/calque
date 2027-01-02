@@ -156,7 +156,7 @@ const LOTS = 9; for (let lot = 0; lot < LOTS; lot++) parcours['modeles' + (lot +
       for (let i = await p.evaluate(id => aFond(MODELS.find(m => m.id === id)) ? 1 : 0, id); i < n; i++) { const avant = await status(); await stroke(await guide(i, { w: .6, n: 44, b: 1.01 })); if (await status() === avant) await stroke(await guide(i, { w: .6, n: 60 })); if (await status() === avant) await passe(); assert.notEqual(await status(), avant, `${id} bloqué à l'élément ${i}`); }
       assert.match(await status(), /^Réussi/); await wait(300); await menu('#clear'); await p.tap('#yes'); await wait(150);
       // Le tour à la main, puis le seau dedans ; un trait fin, pour qu'il reste quelque chose à remplir.
-      await p.evaluate(() => { for (const b of ['stylo']) document.querySelector(`[data-brush=${b}]`).click(); }); const box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 20);
+      await p.evaluate(() => { for (const b of ['stylo']) document.querySelector(`[data-brush=${b}]`).click(); }); const box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 34);
       for (let i = await p.evaluate(id => aFond(MODELS.find(m => m.id === id)) ? 1 : 0, id); i < n; i++) { const q = await dans(i), avant = await status(); if (!q) { await stroke(await guide(i, { w: .6, n: 44 })); if (await status() === avant) await passe(); assert.notEqual(await status(), avant, `${id} : ligne ${i}`); continue; }
         await stroke(await contour(i)); if (await status() !== avant) continue; await p.evaluate(() => document.querySelector('[data-tool=pot]').click()); const v = await dans(i); await touch('touchStart', v); await touch('touchEnd'); for (let k = 0, v; k < 4 && await status() === avant && (v = await blanc()); k++) { await touch('touchStart', v); await touch('touchEnd'); } await p.evaluate(() => { if (document.querySelector('[data-tool=pot]').getAttribute('aria-pressed') === 'true') document.getElementById('brushBtn').click(); }); if (await status() === avant) await passe(); assert.notEqual(await status(), avant, `${id} : le seau ne finit pas ${i}, ${await p.textContent('#toast')}`); }
       await p.evaluate(() => { if (document.querySelector('[data-tool=pot]').getAttribute('aria-pressed') === 'true') document.getElementById('brushBtn').click(); });
@@ -647,7 +647,7 @@ parcours.partie = [COUCHE, async ({ p, dedans, dans, contour, menu, ferme, touch
     await stroke([[300, 300], [340, 310]]); assert.equal(await p.locator('.fete-bravo').count(), 0); await p.tap('#undo'); await menu('#back');
   });
   await step('le seau ne remplit que ce qu’on a entouré : ni sans contour, ni avec un bout qui manque', async () => {
-    await p.tap('[data-id=etoile]'); const box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + 22, box.y + box.height - 20); const q = await dans(0), vide = async () => (await pixel('ink', q[0], q[1]))[3] === 0, pot = () => p.tap('[data-tool=pot]');
+    await p.tap('[data-id=etoile]'); const box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + 22, box.y + box.height - 34); const q = await dans(0), vide = async () => (await pixel('ink', q[0], q[1]))[3] === 0, pot = () => p.tap('[data-tool=pot]');
     await pot(); assert.match(await p.textContent('#toast'), /Trace d’abord le contour/); await toucher(touch, q[0], q[1]); assert.ok(await vide(), 'rempli sans contour'); assert.equal(await p.getAttribute('[data-tool=pot]', 'aria-pressed'), 'false', 'le pinceau n’est pas rendu');
     await stroke(await contour(0, { b: .7 })); await pot(); await toucher(touch, q[0], q[1]); assert.ok(await vide(), 'rempli sans contour fermé'); assert.match(await p.textContent('#toast'), /manque un bout/); await shot('98-contour');
     await stroke(await contour(0, { a: .69, b: 1.01 })); assert.equal(await rang(), 1); await pot(); await toucher(touch, 110, 300); assert.ok(await vide()); assert.match(await p.textContent('#toast'), /intérieur/); await toucher(touch, q[0], q[1]); assert.equal(await rang(), 2); assert.ok(!await vide()); await wait(200); await shot('99-rempli'); await p.tap('#undo'); assert.ok(await vide()); assert.equal(await rang(), 1); await p.tap('#redo'); assert.equal(await rang(), 2);
@@ -706,6 +706,16 @@ parcours.reglette = [COUCHE, async ({ p, touch, stroke, guide, menu, shot, step 
   });
   await step('la ligne à suivre garde son épaisseur, quelle que soit celle du pinceau', async () => {
     await p.tap('[data-id=soleil]'); for (let k = 0; k < 5; k++) { await stroke(await guide(k)); if (parseInt(await p.textContent('#count')) === k + 1) await p.tap('#suite'); } const w = () => p.getAttribute('#model .band', 'stroke-width'); await regle(1); const a = await w(); await regle(0); assert.ok(+a > 1); assert.equal(await w(), a);
+  });
+}];
+
+// Les pointes arrondies : un dessin neuf les a ; un dessin commencé avant garde ses anciennes formes.
+parcours.epoque = [COUCHE, async ({ p, stroke, guide, menu, shot, step }) => {
+  const base = f => p.evaluate(f => new Promise(ok => { const r = indexedDB.open('calque', 1); r.onsuccess = () => { const t = r.result.transaction('dessins', 'readwrite'), s = t.objectStore('dessins'), q = s.get('chateau'); q.onsuccess = () => { const o = JSON.parse(q.result), v = o.mv; if (f) { delete o.mv; s.put(JSON.stringify(o), 'chateau'); } t.oncomplete = () => { r.result.close(); ok(v); }; }; }; }), f), lequel = () => p.evaluate(() => { const m = MODELS.find(m => m.id === 'chateau'); return m.el === m.neuf ? 'neuf' : m.el === m.vieux ? 'vieux' : '?'; }), rang = async () => parseInt(await p.textContent('#count'));
+  const rouvre = async () => { await wait(500); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); };
+  await step('neuf : arrondi, et gardé à la réouverture ; d’avant : les anciennes formes, au même point, et l’on continue', async () => {
+    await p.evaluate(() => openDrawing('chateau')); assert.equal(await lequel(), 'neuf'); await stroke(await guide(0)); await stroke(await guide(1)); const n = await rang(); assert.ok(n > 1); await rouvre(); assert.equal(await base(false), 2); assert.equal(await lequel(), 'neuf'); assert.equal(await rang(), n);
+    await base(true); await rouvre(); assert.equal(await lequel(), 'vieux'); assert.equal(await rang(), n); await stroke(await guide(n - 1)); await p.evaluate(() => { const b = document.getElementById('suite'); if (!b.hidden) b.click(); }); assert.equal(await rang(), n + 1); await p.evaluate(() => openDrawing('soleil')); await p.evaluate(() => openDrawing('chateau')); assert.equal(await rang(), n + 1); await rouvre(); assert.equal(await lequel(), 'vieux'); assert.equal(await rang(), n + 1);
   });
 }];
 

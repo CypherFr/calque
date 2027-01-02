@@ -121,7 +121,7 @@ const carre = d => { const c = Math.min(d.w, d.h); return d.bounds({ x: (d.w - c
 function cadre(d) {
   if (!current.strokes.length || (d.ancien && !complete(current, d))) return carre(d);
   if (d.ancien) { const { p: [x, y] } = d.guided[0], m = 5 * place(d).k, b = d.bounds({ x, y, w: 0, h: 0 }); return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m }; }
-  const p = place(d), marge = 4, b = boites[current.id] ||= current.strokes.reduce((b, s) => {
+  const p = place(d), marge = 4, b = boites[clef()] ||= current.strokes.reduce((b, s) => {
     guide(s).pts.forEach((v, i) => { const a = i % 2; b[a] = Math.min(b[a], v); b[a + 2] = Math.max(b[a + 2], v); }); return b;
   }, [100, 100, 0, 0]);
   const r = { x: p.x + (b[0] - marge) * p.k, y: p.y + (b[1] - marge) * p.k, w: (b[2] - b[0] + 2 * marge) * p.k, h: (b[3] - b[1] + 2 * marge) * p.k };
@@ -155,11 +155,16 @@ function peindre(c, id) {
 /* ---------- Écran de dessin ---------- */
 let current = null, ghost = 0, tool = 'pinceau', autoColor = prefs.color, geste = null;
 const remember = id => { try { sessionStorage.setItem('ouvert', id); } catch {} };
-const doc = () => drawings[current.id];
+const doc = () => drawings[current.id], clef = () => current.cle || current.id;
 const complete = (m, d) => m.strokes.length > 0 && (d.ancien ? d.guided.length >= m.avant : guidesDe(m, d).next(m.strokes.length) < 0);
 // Donne au dessin les éléments de son modèle, à leur place sur la page, pour qu'il sache où il en est.
+// Un modèle aux formes refaites (m.neuf) : un dessin neuf les prend, un dessin commencé avant garde les anciennes. m.cle : pour ne pas confondre ce qu'on a mesuré sur les unes et les autres.
+function epoque(m, d) {
+  if (!m.neuf) return; d.mv ??= d.steps.length || d.undone.length ? 1 : 2; const el = d.mv === 2 ? m.neuf : m.vieux; m.cle = m.id + (d.mv === 2 ? '' : '~');
+  if (m.el !== el) { m.el = el; m.strokes = el.map(e => e.d); m.ink = el.map(e => e.f || e.c); }
+}
 function guidesDe(m, d) {
-  let g; if (d.guides) return d; d.guides = () => g ||= (({ k, x, y }) => m.el.map((e, j, l, c = d.limite?.()) => ({ limite: c, u: k * (m.v === 2 ? Math.min(1, guide(e.d).l / 26) : 1), plein: !!e.f, marge: e.f ? k * marge(guide(e.d).l) : 0, p: guide(e.d).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); let f; d.fond ||= () => f === undefined ? f = aFond(m) ? { ...(({ p, u }) => { const vif = coins(m.el[0].d), { k, x, y } = place(d), q = vif ? vif.map((a, i) => a * k + (i % 2 ? y : x)) : p; return { t: 'stylo', c: m.el[0].f, w: CONTOUR * u, p: q, r: [q] }; })(d.guides()[0]), g: 0, v: 2, n: 100, m: 1, fond: true } : null : f; let c; d.limite = () => c === undefined ? c = aFond(m) ? bordure(m, place(d)) : null : c; d.relie(); return d;
+  epoque(m, d); let g; if (d.guides) return d; d.guides = () => g ||= (({ k, x, y }) => m.el.map((e, j, l, c = d.limite?.()) => ({ limite: c, u: k * (m.v === 2 ? Math.min(1, guide(e.d).l / 26) : 1), plein: !!e.f, marge: e.f ? k * marge(guide(e.d).l) : 0, p: guide(e.d).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); let f; d.fond ||= () => f === undefined ? f = aFond(m) ? { ...(({ p, u }) => { const vif = coins(m.el[0].d), { k, x, y } = place(d), q = vif ? vif.map((a, i) => a * k + (i % 2 ? y : x)) : p; return { t: 'stylo', c: m.el[0].f, w: CONTOUR * u, p: q, r: [q] }; })(d.guides()[0]), g: 0, v: 2, n: 100, m: 1, fond: true } : null : f; let c; d.limite = () => c === undefined ? c = aFond(m) ? bordure(m, place(d)) : null : c; d.relie(); return d;
 }
 // Le bord du tableau, en unités de page : rien ne se peint au-delà.
 const bordure = (m, { k, x, y }) => { const { pts } = guide(m.el[0].d), e = CONTOUR / 2; let x0 = 100, y0 = 100, x1 = 0, y1 = 0; for (let i = 0; i < pts.length; i += 2) { x0 = Math.min(x0, pts[i]); x1 = Math.max(x1, pts[i]); y0 = Math.min(y0, pts[i + 1]); y1 = Math.max(y1, pts[i + 1]); } return { x0: (x0 - e) * k + x, y0: (y0 - e) * k + y, x1: (x1 + e) * k + x, y1: (y1 + e) * k + y }; };
@@ -182,25 +187,25 @@ const size = () => prefs.sizes[sizeKey()] ?? Hud.sizeOf(sizeKey());
 const detaille = () => current.niveau > 3;
 // La largeur d'un pinceau pour colorier la forme i : environ celle de la forme si elle est mince, et jamais énorme.
 const larges = {}, marge = l => Math.min(CONTOUR / 2, l * .011);      // marge : de combien les formes coloriées dans les versions 8 à 12 dépassaient le modèle
-const large = i => larges[current.id + i] ??= (() => { const { pts, l } = guide(current.strokes[i]); const a = aire(pts); return .62 * Math.min(15, a / l * Math.min(3.4, 1.4 + .25 * l * l / (4 * Math.PI * a)) + 2 * marge(l)); })();      // un rond demande quelques passages ; une mèche, un seul
+const large = i => larges[clef() + i] ??= (() => { const { pts, l } = guide(current.strokes[i]); const a = aire(pts); return .62 * Math.min(15, a / l * Math.min(3.4, 1.4 + .25 * l * l / (4 * Math.PI * a)) + 2 * marge(l)); })();      // un rond demande quelques passages ; une mèche, un seul
 // La réglette est à l'échelle de ce qu'on dessine. Au milieu, l'épaisseur qui convient (base) ; en haut, un pinceau presque aussi gros que la forme ; en bas, un trait
-// d'un pixel ou deux à l'écran : plus on zoome, plus il est fin. Rend l'épaisseur, dans l'unité de bas, base et haut.
+// de moins d'un pixel à l'écran : plus on zoome, plus il est fin. Rend l'épaisseur, dans l'unité de bas, base et haut.
 function calibre(cle, bas, base, haut) { const s = prefs.sizes[cle] ?? Hud.sizeOf(cle), s0 = Hud.sizeOf(cle); return s < s0 ? bas * (base / bas) ** (s / s0) : base * (haut / base) ** ((s - s0) / (1 - s0)); }
-const width = () => { const c = sizeKey(), min = Hud.width(c, 0), max = Hud.width(c, 1); return calibre(c, Math.min(min, 1.2 / v.k), Hud.width(c, Hud.sizeOf(c)), Math.max(max, .35 * Math.min($('stage').clientWidth, $('stage').clientHeight) / v.k)); };
+const width = () => { const c = sizeKey(), min = Hud.width(c, 0), max = Hud.width(c, 1); return calibre(c, Math.min(min, .5 / v.k), Hud.width(c, Hud.sizeOf(c)), Math.max(max, .35 * Math.min($('stage').clientWidth, $('stage').clientHeight) / v.k)); };
 const CONTOUR = 1.6, TRAIT = 2.2, cotes = {};
-const petitCote = i => cotes[current.id + i] ??= (() => { const { pts } = guide(current.strokes[i]); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let j = 0; j < pts.length; j += 2) { x0 = Math.min(x0, pts[j]); x1 = Math.max(x1, pts[j]); y0 = Math.min(y0, pts[j + 1]); y1 = Math.max(y1, pts[j + 1]); } return Math.min(x1 - x0, y1 - y0); })();
+const petitCote = i => cotes[clef() + i] ??= (() => { const { pts } = guide(current.strokes[i]); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (let j = 0; j < pts.length; j += 2) { x0 = Math.min(x0, pts[j]); x1 = Math.max(x1, pts[j]); y0 = Math.min(y0, pts[j + 1]); y1 = Math.max(y1, pts[j + 1]); } return Math.min(x1 - x0, y1 - y0); })();
 // Changer de pinceau à chaque forme serait agaçant : l'élément i garde celui du précédent, sauf s'il est nettement plus petit ou plus gros. Les formes et les traits ont chacun leur suite.
 // Rend l'élément qui donne sa taille au pinceau. Toujours le même pour un modèle donné, même si l'on annule ou rouvre le dessin.
 const suites = {}, mince = i => current.el[i].f ? large(i) : current.el[i].w || TRAIT;
 function modele(i) {
-  const l = suites[current.id] ??= (() => { const vu = {}; return current.el.map((e, i) => { const s = e.f ? 'f' : 'c', r = vu[s], bas = e.f && !detaille() ? 4.3 : 0, x = r === undefined ? 0 : Math.max(bas, mince(i)) / Math.max(bas, mince(r));      // bas : vu en entier, un pinceau ne descend pas sous 16 px
+  const l = suites[clef()] ??= (() => { const vu = {}; return current.el.map((e, i) => { const s = e.f ? 'f' : 'c', r = vu[s], bas = e.f && !detaille() ? 4.3 : 0, x = r === undefined ? 0 : Math.max(bas, mince(i)) / Math.max(bas, mince(r));      // bas : vu en entier, un pinceau ne descend pas sous 16 px
       return x >= (e.f ? .5 : .7) && x <= 2.5 ? r : vu[s] = i; }); })();
   return l[i];
 }
 // En guidé, en unités du modèle : tout vient de la forme, ou du trait, à faire.
 function finesse(i) {
   i = modele(i); const { f, d } = current.el[i], px = 1 / place(doc()).k / v.k, base = f ? Math.max(large(i), 16 * px) : mince(i);
-  return calibre(prefs.brush, Math.min(base / 3, 1.5 * px), base, f ? Math.max(2.2 * base, .8 * petitCote(i)) : Math.max(1.5 * base, Math.min(guide(d).l * .25, 8 * base)));
+  return calibre(prefs.brush, Math.min(base / 3, .6 * px), base, f ? Math.max(2.2 * base, .8 * petitCote(i)) : Math.max(1.5 * base, Math.min(guide(d).l * .25, 8 * base)));
 }
 const tint = () => prefs.auto ? autoColor : prefs.color;
 
@@ -430,7 +435,7 @@ const ecart = (a, b) => Math.hypot(...rgb(a).map((x, i) => x - rgb(b)[i]));
 const teinte = l => { const d = HUES.map(h => Math.min(...h.flatMap(c => l.map(e => ecart(c, e))))), i = d.findIndex(x => x > 95); return HUES[i < 0 ? d.indexOf(Math.max(...d)) : i]; };
 let dessous = { id: '', l: [] };           // les couleurs sous la forme à faire, prises une fois
 function bandOf(i, d) {
-  const g = guide(current.strokes[i]), { l } = g, w = current.el[i].w || TRAIT, k = place(d).k, p = place(d), { f } = current.el[i], id = [current.id, i, d.w, d.h].join();
+  const g = guide(current.strokes[i]), { l } = g, w = current.el[i].w || TRAIT, k = place(d).k, p = place(d), { f } = current.el[i], id = [clef(), i, d.w, d.h].join();
   if (dessous.id !== id) { const q = f ? surface(d.guides()[i]).P : d.guides()[i].p, n = q.length / 2; dessous = { id, l: [.12, .3, .5, .7, .88].map(t => 2 * Math.floor(t * n)).map(j => Couleurs.encre(d, q[j], q[j + 1]) || '#ffffff') }; }
   const hue = teinte([tint(), ...dessous.l]), commun = { i, g, l, w, clair: hue[0], fonce: hue[1] };
   if (f) {
@@ -454,7 +459,7 @@ let scene = null;                          // ce que montre le modèle, aussi po
 function drawModel(d, on, next) {
   const total = current.strokes.length, faits = d.ancien || !total ? [] : d.lines(), cache = d.ancien || (total && complete(current, d));
   const p = place(d), mode = on ? '' : ['', 'faint', 'off'][ghost], band = on ? bandOf(next, d) : null, grey = cache || on ? [] : current.strokes.filter((_, i) => !faits[i] && i !== next);
-  const key = [current.id, d.w, d.h, next, grey.length, band?.w, band?.clair, band?.faits?.length, d.steps.length, band?.reste].join();
+  const key = [clef(), d.w, d.h, next, grey.length, band?.w, band?.clair, band?.faits?.length, d.steps.length, band?.reste].join();
   scene = { p, band, grey: mode === 'off' ? [] : grey, alpha: mode === 'faint' ? .4 : 1 };
   $('model').setAttribute('class', mode);
   if ($('model').dataset.key === key) return damier(); $('model').dataset.key = key;

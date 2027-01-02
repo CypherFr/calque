@@ -179,10 +179,10 @@
       }
       return { ...(c[id] = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }) };
     }
-    toJSON() { return { w: this.w, h: this.h, s: this.steps, free: this.free, ...(this.pile.length > 1 || this.caches.length ? { calques: this.calques, actif: this.actif } : {}) }; }
+    toJSON() { return { w: this.w, h: this.h, s: this.steps, free: this.free, ...(this.mv === 2 ? { mv: 2 } : {}), ...(this.pile.length > 1 || this.caches.length ? { calques: this.calques, actif: this.actif } : {}) }; }
     static from(o) {
       if (!o || !(o.w > 0) || !(o.h > 0) || !Array.isArray(o.s)) return null;
-      const d = new Drawing(o.w, o.h); d.steps = o.s; d.free = !!o.free;
+      const d = new Drawing(o.w, o.h); d.steps = o.s; d.free = !!o.free; if (o.s.length) d.mv = o.mv === 2 ? 2 : 1;      // mv : 2, commencé avec les formes arrondies de pointes.js
       d.caches = (o.calques || []).filter(c => !c.vu).map(c => c.id); d.actif = d.pile.includes(o.actif) ? o.actif : d.pile.at(-1); return d;
     }
   }
