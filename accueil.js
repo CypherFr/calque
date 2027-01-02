@@ -5,7 +5,8 @@
 //     etat(id),               null si rien n'est commencé ; sinon { part: 0..1, fini, etoiles: 0..3, date }. En plus, facultatifs :
 //                             commence: true (pour un dessin sans part ni date, comme la page blanche), reussite: 0..100 (dite aux lecteurs d'écran)
 //     peindre(canvas, id),    l'œuvre de l'enfant ; le canvas a déjà sa taille en pixels, et un fond blanc
-//     dernier, nbDessins, ouvrir(id), galerie(), importer() })
+//     dernier, nbDessins, ouvrir(id), galerie(), importer(),
+//     page(), boutique(), pieces })      une page blanche toute neuve ; la boutique de pinceaux, et ce qu'il y a dans la bourse
 //   Accueil.vider(conteneur) : rend la mémoire quand on quitte l'accueil. L'élément #install est gardé et reposé en bas.
 (function (root) {
   const ENCRE = '#4a0a24', CONTOUR = 1.6, TRAIT = 2.2;
@@ -39,6 +40,7 @@
     return [...new Set(Object.values(PAPIERS))].reduce((a, b) => loin(b) > loin(a) ? b : a);
   }
   const PAGE = { id: 'page', name: 'Page blanche', niveau: 0, el: [] };
+  const feuille = id => /^page(-\d+)?$/.test(id) ? { ...PAGE, id } : null;      // il peut y avoir plusieurs pages blanches
   const lit = m => Array.isArray(m) ? { id: m[0], name: m[1], el: m[2], niveau: m[3] } : m;
   const commence = e => !!e && (e.commence ?? (e.fini || e.part > 0 || !!e.date));
   const formes = n => `${n} forme${n > 1 ? 's' : ''}`;
@@ -46,7 +48,7 @@
 
   // Ce qu'on propose en grand : le dernier dessin s'il n'est pas fini, sinon le prochain modèle pas commencé, sinon un dessin à finir, sinon la page blanche.
   function vedette(modeles, etat, dernier) {
-    const l = modeles.map(lit).sort((a, b) => a.niveau - b.niveau), d = dernier === 'page' ? PAGE : l.find(m => m.id === dernier), e = d && etat(d.id);
+    const l = modeles.map(lit).sort((a, b) => a.niveau - b.niveau), d = feuille(dernier) || l.find(m => m.id === dernier), e = d && etat(d.id);
     if (d && commence(e) && !e.fini) return { m: d, reprendre: true };
     const i = l.indexOf(d) + 1, suite = [...l.slice(i), ...l.slice(0, i)], libre = m => m && !commence(etat(m.id)), debut = l.find(m => m.id === PREMIER), neuf = !d && libre(debut) ? debut : suite.find(libre);
     if (neuf) return { m: neuf, reprendre: false };
@@ -103,6 +105,9 @@
     modeles: '<svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#1d43d8" d="M19 15l18 2-2 18-18-2z"/><circle cx="14" cy="15" r="10.5" fill="#e8384f"/><path fill="#2f9e54" d="M9 37l8-17 9 16z"/></svg>',
     page: '<svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#fff" d="M6 3l26 1 1 33-27-1z"/><path fill="none" stroke="#1d43d8" stroke-width="2.6" stroke-linecap="round" d="M11 27c4-9 8-10 8-4s4 4 6-1"/><path fill="#f3d3a4" d="M24 23l1.5-7 5 3z"/><path fill="#e2302b" d="M25.5 16L33 3l5 3-7.5 13z"/></svg>'
   };
+  ICONES.boutique = '<svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#c9f0dd" d="M6 17h28v19H6z"/><path fill="#1d43d8" d="M21 22h9v14h-9z"/><path fill="#fff" d="M10 22h8v7h-8z"/><path fill="#e8384f" d="M7 5h26l4 12a4.3 4.3 0 0 1-8.5 0 4.3 4.3 0 0 1-8.5 0 4.3 4.3 0 0 1-8.5 0 4.3 4.3 0 0 1-8.5 0z"/><path fill="#fff" d="M13.5 5H20v12a4.3 4.3 0 0 1-8.5 0zM26.5 5H33l4 12a4.3 4.3 0 0 1-8.5 0z"/></svg>';
+  // La page blanche, parmi les modèles : des gribouillis, et un crayon qui attend.
+  const LIBRE = '<button class="acc-libre" data-fait="page" aria-label="Page blanche : dessine ce que tu veux"><span><svg viewBox="0 0 160 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke-width="5"><circle cx="44" cy="46" r="13" stroke="#ffb300"/><path stroke="#ffb300" d="M44 22v-5M44 75v-5M20 46h-5M73 46h-5M27 29l-3-3M61 29l3-3M27 63l-3 3"/><path stroke="#2f9e54" d="M24 118c9-9 15-9 21 0s13 9 21 0 14-9 20-1"/><path stroke="#e8384f" d="M112 42c-5-9-17-6-16 4 1 9 11 13 17 19 5-7 14-11 14-20 0-10-11-12-15-3z"/></g><path fill="#f3d3a4" d="M88 117l4-17 14 9z"/><path fill="#1d43d8" d="M88 117l1.5-6.5 5 3.300zM92 100l25-38 14 9-25 38z"/><path fill="#ff8fb0" d="M117 62l5-7c2-3 16 6 14 9l-5 7z"/></svg></span><b>Page blanche</b><span>Dessine ce que tu veux</span></button>';
   const pile = n => `<svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#9fdcc0" d="M14 3l22 4-5 27-22-5z"/><path fill="#fff" d="M4 9l23-2 2 28-23 2z"/><text x="16.5" y="27">${n > 99 ? 99 : n}</text></svg>`;
   const rond = (attr, image, nom, entier = nom) => `<button ${attr} aria-label="${entier}"><span class="acc-rond">${image}</span><span>${nom}</span></button>`;
 
@@ -125,13 +130,13 @@
 
   function rendre(conteneur, o) {
     vider(conteneur);
-    const modeles = o.modeles.map(lit).sort((a, b) => a.niveau - b.niveau), de = new Map([PAGE, ...modeles].map(m => [m.id, m])), etats = new Map([...de.keys()].map(id => [id, o.etat(id)])), etat = id => etats.get(id);
-    const v = vedette(modeles, etat, o.dernier), install = conteneur.querySelector('#install') || document.getElementById('install'), n = o.nbDessins | 0, page = etat('page');
+    const modeles = o.modeles.map(lit).sort((a, b) => a.niveau - b.niveau), de = new Map([PAGE, feuille(o.dernier), ...modeles].filter(Boolean).map(m => [m.id, m])), etats = new Map([...de.keys()].map(id => [id, o.etat(id)])), etat = id => etats.get(id);
+    const v = vedette(modeles, etat, o.dernier), install = conteneur.querySelector('#install') || document.getElementById('install'), n = o.nbDessins | 0;
     const cats = CATEGORIES.filter(([c]) => c === 'tous' || modeles.some(m => dans(m, c))); const icone = ([c, nom, id]) => [c, nom, id && (de.has(id) ? id : modeles.find(m => dans(m, c)).id)]; if (!cats.some(([c]) => c === categorie)) categorie = 'tous';
     conteneur.classList.add('accueil'); conteneur.classList.toggle('acc-arrive', !dejaVu); dejaVu = true;      // le titre et les formes ne se posent qu'à l'ouverture du jeu
     conteneur.innerHTML = `<nav class="acc-colonne" aria-label="Menu">
         ${rond('data-fait="modeles" aria-current="page"', ICONES.modeles, 'Modèles')}${n ? rond('data-fait="galerie"', pile(n), 'Mes dessins', `Mes dessins, ${n}`) : ''}
-        ${rond('class="sheet" data-id="page"', commence(page) ? toile('page') : ICONES.page, 'Page blanche', dit(PAGE, page))}${rond('data-fait="importer"', PHOTO, 'Importer', 'Importer une image')}</nav>
+        ${rond('class="sheet" data-id="page"', ICONES.page, 'Page blanche')}${o.boutique ? rond('data-fait="boutique"', `${ICONES.boutique}<span class="acc-pieces">${root.Boutique?.PIECE || ''}${o.pieces | 0}</span>`, 'Boutique', `Boutique, tu as ${o.pieces | 0} pièce${o.pieces > 1 ? 's' : ''}`) : ''}${rond('data-fait="importer"', PHOTO, 'Importer', 'Importer une image')}</nav>
       <div class="acc-page"><header>
         <h1 aria-label="Calque"><svg viewBox="8 -2 290 126" aria-hidden="true"><text x="12" y="86" class="dash">Calque</text><text x="12" y="86" class="full">Calque</text></svg></h1>
         <div class="acc-etiquettes" role="group" aria-label="Catégories">${cats.map(c => etiquette(icone(c), categorie)).join('')}</div></header>
@@ -151,7 +156,7 @@
 
     function ranger() {
       for (const g of contenu.querySelectorAll('.acc-grille')) {
-        const cols = getComputedStyle(g).gridTemplateColumns.split(' ').length, l = [...g.querySelectorAll('.sheet')], imp = g.querySelector('.acc-importer'), en = g.closest('.acc-nuit') ? [] : larges(l.length, cols, g.querySelector('.acc-vedette') ? 2 : 0);
+        const cols = getComputedStyle(g).gridTemplateColumns.split(' ').length, l = [...g.querySelectorAll('.sheet')], imp = g.querySelector('.acc-importer'), en = g.closest('.acc-nuit') ? [] : larges(l.length, cols, (g.querySelector('.acc-vedette') ? 2 : 0) + (g.querySelector('.acc-libre') ? 1 : 0));
         l.forEach((b, i) => b.classList.toggle('acc-large', en.includes(i)));
         if (imp) imp.style.gridColumnEnd = `span ${cols - l.length % cols}`;
       }
@@ -162,7 +167,7 @@
       for (const x of contenu.querySelectorAll('canvas')) { attente.delete(x); guet.unobserve(x); x.width = 0; }
       if (install) conteneur.append(install);
       conteneur.classList.toggle('acc-noir', noir);
-      contenu.innerHTML = (tous ? grille('Facile', jour.filter(m => m.niveau < 2), 'acc-premier', grande(v, etat(v.m.id))) + [2, 3].map(i => grille(NIVEAUX[i - 1], jour.filter(m => m.niveau === i), `acc-n${i}`)).join('') : grille(nom, jour, 'acc-premier')) + grille(c === 'images' ? nom : 'Expert', nuit, 'acc-nuit', '', ajout ? IMPORTER : '');
+      contenu.innerHTML = (tous ? grille('Facile', jour.filter(m => m.niveau < 2), 'acc-premier', grande(v, etat(v.m.id)) + (o.page ? LIBRE : '')) + [2, 3].map(i => grille(NIVEAUX[i - 1], jour.filter(m => m.niveau === i), `acc-n${i}`)).join('') : grille(nom, jour, 'acc-premier')) + grille(c === 'images' ? nom : 'Expert', nuit, 'acc-nuit', '', ajout ? IMPORTER : '');
       if (install) (contenu.lastElementChild || contenu).append(install);
       for (const b of etiquettes.children) b.setAttribute('aria-pressed', b.dataset.cat === c);
       ranger(); prevoit(contenu.querySelectorAll('canvas'));
@@ -182,7 +187,7 @@
 
     conteneur.onclick = e => {
       const b = e.target.closest('button'); if (!b || !conteneur.contains(b)) return; const { fait, cat, id, vedette } = b.dataset;
-      if (cat) return choisir(cat); if (fait === 'modeles') return choisir('tous'); if (fait) return o[fait]();
+      if (cat) return choisir(cat); if (fait === 'modeles') return choisir('tous'); if (fait) return o[fait](); if (id === 'page' && o.page) return o.page();
       if (id || vedette) o.ouvrir(id || vedette);
     };
     menage.set(conteneur, () => {

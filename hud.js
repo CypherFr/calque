@@ -39,7 +39,7 @@
     const s = { tool: 'pinceau', brush: Engine.BRUSHES[0].id, size: .5, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, autoColor: Couleurs.PALETTE[0][1],
       recent: [], hasModel: false, free: false, whole: false, guide: false, ghost: 0, keepLines: true, canUndo: false, canRedo: false, canClear: false,
       status: '', bref: '', progress: null, count: '', loupe: true, lissage: .6, aide: true, sons: true, ancien: false, reel: 1, zoom: 1, atHome: true, drawing: false, scale: 0,
-      calques: [{ id: 0, vu: true }], actif: 0, musique: true, volSons: .8, volMusique: .5, loupeStylet: false, taille: 1 / 3 };
+      calques: [{ id: 0, vu: true }], actif: 0, musique: true, volSons: .8, volMusique: .5, loupeStylet: false, taille: 1 / 3, acquis: [] };      // acquis : les pinceaux achetés à la boutique
     const draw = $('draw'), stage = $('stage'), names = new Map(Couleurs.PALETTE.map(([n, c]) => [c, n]));
     const tint = () => s.auto ? s.autoColor : s.color;
     const change = p => { set(p); h.change?.(p); };
@@ -134,9 +134,12 @@
     });
 
     const grid = $('brushes').firstElementChild;
-    grid.innerHTML = Engine.BRUSHES.map(b => `<button data-brush="${b.id}"${b.hint ? ` title="${b.hint}"` : ''}><canvas aria-hidden="true"></canvas>${b.name}</button>`).join('');
+    let montres = '';
+    const garnit = () => { const l = Engine.BRUSHES.filter(b => !b.prix || s.acquis.includes(b.id)), cle = l.map(b => b.id).join(); if (montres === cle) return; montres = cle; grid.innerHTML = l.map(b => `<button data-brush="${b.id}"${b.hint ? ` title="${b.hint}"` : ''}><canvas aria-hidden="true"></canvas>${b.name}</button>`).join(''); }; garnit();
+    grid.after(Object.assign(document.createElement('button'), { className: 'vers-boutique', innerHTML: `${root.Boutique?.PIECE || ''}D’autres pinceaux à la boutique`, onclick() { closeMenus(); h.boutique?.(); } }));
     grid.onclick = e => { const b = e.target.closest('button'); if (b) { change({ tool: 'pinceau', brush: b.dataset.brush }); closeMenus(); } };
     function samples() {
+      garnit();
       for (const b of grid.children) {
         const id = b.dataset.brush, c = b.firstChild;
         c.classList.toggle('dim', pale(tint())); wave(c, 92, 40, .42, { t: id, c: tint(), w: clamp(brushOf(id).size, 10, 32) });

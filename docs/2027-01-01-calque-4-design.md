@@ -90,3 +90,8 @@ Fait. Contrat :
 - `musique.js` compose une boîte à musique lente dans le ton des bruitages ; `mesure(n)` est déterministe. Elle a son propre contexte audio et s'arrête tout à fait quand on la coupe ou que l'appli passe derrière.
 - Taille des boutons : `--hud`, de 0,8 à 1,4 fois, appliquée par `transform` à la colonne, à la ligne du haut et aux crayons ; bornée pour que la colonne tienne en hauteur. Quand la place manque, Calques passe dans la ligne du haut.
 - **Ma musique** : le client voulait relier Spotify ; sa politique pour développeurs interdit toute intégration dans un jeu (« do not create a game »). Le bouton ouvre donc seulement l'appli choisie (Spotify, Apple Music, Podcasts, Deezer, YouTube Music) et coupe la musique du jeu. Le son continue dessous, car nos contextes audio sont en mode « ambient ». Aucun compte, aucune donnée.
+
+## 13. Pièces, boutique, pages blanches
+- Gain : étoiles × 10 × niveau, la différence si l'on fait mieux, un quart après « Tout effacer » et un modèle refait. Les modèles déjà finis sont payés à l'ouverture. La bourse est dans `prefs.bourse`, avec un double dans IndexedDB (clé `bourse`).
+- `pinceaux.js` ajoute les pinceaux à vendre au moteur (`Engine.ajoute`) ; pour colorier une forme, le pas porte `u: 1` et le motif ne laisse pas de trou. `boutique.js` ne connaît que ce qu'on lui donne.
+- « Page blanche » ouvre une page neuve (`page`, `page-2`…) ; les autres sont dans « Mes dessins ».

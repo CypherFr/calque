@@ -7,10 +7,12 @@ Le jeu se joue **à l'horizontale**. Les outils sont dans la colonne de gauche :
 - **Couleur :** elle se choisit toute seule (Auto), dans la palette, ou avec la pipette.
 - **Pot de peinture :** un toucher remplit la zone sous le doigt, jusqu'aux traits. Un petit trou dans le trait ne le fait pas déborder.
 - **Calques :** jusqu'à cinq, pour dessiner au-dessus ou au-dessous sans abîmer le reste. La gomme n'agit que sur le calque choisi. Un calque supprimé revient avec Annuler.
-- **Gestes :** deux doigts pour zoomer et déplacer, un toucher à deux doigts pour annuler, à trois doigts pour rétablir.
+- **Gestes :** deux doigts pour zoomer, déplacer et tourner la page, un toucher à deux doigts pour annuler, à trois doigts pour rétablir.
 - **Mes dessins :** sur l'accueil, pour revoir, continuer, enregistrer ou supprimer ses dessins.
 - **Importer une image :** une photo ou une capture d'écran devient un modèle en formes, sans quitter l'appareil. « Supprimer ce modèle » est dans le menu de l'écran de dessin.
-- **Sons :** ils se coupent dans le menu.
+- **Pause :** musique et bruitages avec leur volume, taille des boutons, loupe au doigt ou au stylet. « Ma musique » ouvre son appli de musique et coupe celle du jeu.
+- **Pièces et boutique :** finir un modèle rapporte des pièces selon les étoiles et le niveau ; elles achètent des pinceaux spéciaux, qu'on essaie avant.
+- **Pages blanches :** autant qu'on veut, gardées dans « Mes dessins ».
 
 **Installer sur iPhone :** ouvrir https://cypherfr.github.io/calque/ dans Safari, toucher Partager, puis « Sur l'écran d'accueil ».
 
