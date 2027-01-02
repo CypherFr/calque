@@ -192,10 +192,15 @@
     // Quand la hauteur manque, les calques passent dans la ligne du haut, pour que la réglette garde une vraie course.
     // Les boutons à la taille choisie (s.taille, de 0 à 1 : de 0,8 à 1,4 fois), tant que la colonne tient dans la hauteur.
     let echelle = 0;
-    const range = () => { const H = innerHeight - 12, v = Math.min(.8 + .6 * s.taille, H / 281), serre = H / v < 360; if (echelle === v && !serre === !range.serre) return; echelle = v; range.serre = serre; draw.style.setProperty('--hud', v.toFixed(3)); if (serre) $('resetView').before($('layersBtn')); else $('outils').append($('layersBtn')); };
-    addEventListener('resize', () => { closeMenus(); range(); });
+    const range = tout => { if (!tout && range.taille === s.taille) return; range.taille = s.taille; const H = innerHeight - 12, v = Math.min(.8 + .6 * s.taille, H / 281), serre = H / v < 360; if (echelle === v && !serre === !range.serre) return; echelle = v; range.serre = serre; draw.style.setProperty('--hud', v.toFixed(3)); if (serre) $('resetView').before($('layersBtn')); else $('outils').append($('layersBtn')); };
+    addEventListener('resize', () => { closeMenus(); range(true); });
 
     /* ---------- Affichage ---------- */
+    let pourcent = '';
+    function loupage() {
+      const pct = Math.round(s.zoom * 100) + ' %', cle = pct + s.atHome; if (cle === pourcent) return; pourcent = cle;
+      $('resetView').hidden = s.atHome; $('resetView').lastChild.textContent = pct; $('resetView').setAttribute('aria-label', `Zoom ${pct}, recentrer la feuille`);
+    }
     let shown = '', seen = '';
     function render() {
       const c = tint(), rub = s.tool === 'gomme', freeModel = s.hasModel && s.free && !s.whole && !s.ancien;
@@ -222,8 +227,7 @@
       $('oublie').hidden = !s.importe; $('ghost').hidden = !freeModel; $('ghost').lastChild.textContent = GHOST[s.ghost]; press($('guided'), !s.free); press($('free'), s.free);
       $('layersBtn').hidden = s.ancien; $('layersBtn').lastChild.textContent = s.calques.length > 1 ? s.calques.findIndex(c => c.id === s.actif) + 1 : ''; $('layersBtn').setAttribute('aria-label', s.calques.length > 1 ? `Calques, ${nom(s.actif)}` : 'Calques');
       if (open?.menu.id === 'layers') calques();
-      const pct = Math.round(s.zoom * 100) + ' %';
-      $('resetView').hidden = s.atHome; $('resetView').lastChild.textContent = pct; $('resetView').setAttribute('aria-label', `Zoom ${pct}, recentrer la feuille`);
+      loupage();
       // L'échantillon n'est retracé que s'il change.
       const name = brushOf(s.brush).name, key = [s.brush, c].join();
       if (shown !== key) {
@@ -233,6 +237,8 @@
       }
     }
     function set(p) { Object.assign(s, p); render(); }
+    // La vue bouge, à chaque image : seul le bouton du zoom est à refaire.
+    function zoom(p) { Object.assign(s, p); loupage(); }
 
     // Ce que le HUD recouvre : la colonne à gauche ; en haut, la barre de progression ou le mot de la fin, mais pas les boutons des coins ; en bas, les crayons.
     function insets() {
@@ -240,8 +246,8 @@
       return { top: st.hidden ? 12 : (st.classList.contains('steps') ? b(st) : b($('top'))).bottom - r.top + 2, left: b($('outils')).right - r.left + 8, right: Math.max(8, innerWidth - $('top').getBoundingClientRect().right), bottom: s.guide ? 6 : r.bottom - b($('tray')).top + 4 };
     }
 
-    range(); render();
-    return { set, insets, closeMenus, get menuOpen() { return !!open; } };
+    range(true); render();
+    return { set, zoom, insets, closeMenus, get menuOpen() { return !!open; } };
   }
 
   const api = { create, width, sizeOf };

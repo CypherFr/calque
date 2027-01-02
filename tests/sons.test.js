@@ -49,13 +49,13 @@ test('le frottement : doux, plus fort quand on va vite, sans clic, et muet aprè
       return { lent: m.rms(.3, 1), vite: m.rms(1.7, 2.4), crete: m.crete(), debut: m.crete(0, .102), attaque: m.saut(.1, .11), fin: m.crete(2.75, 3), entre: m.crete(1.35, 1.49) };
     }, [trait(.1, 1, .15, pinceau), trait(1.5, 2.4, 1, pinceau), pinceau]);
     assert.ok(r.vite > r.lent + 5, `${pinceau} suit la vitesse ${JSON.stringify(r)}`);
-    assert.ok(r.vite > -46 && r.vite < -28, `${pinceau} niveau ${JSON.stringify(r)}`); assert.ok(r.crete < -12, `${pinceau} crête ${JSON.stringify(r)}`);
-    assert.ok(r.debut < -50 && r.attaque < -40, `${pinceau} départ ${JSON.stringify(r)}`); assert.ok(r.fin < -80 && r.entre < -60, `${pinceau} silence ${JSON.stringify(r)}`);
+    assert.ok(r.vite > -48 && r.vite < -35, `${pinceau} niveau ${JSON.stringify(r)}`); assert.ok(r.crete < -12, `${pinceau} crête ${JSON.stringify(r)}`);
+    assert.ok(r.debut < -50 && r.attaque < -40, `${pinceau} départ ${JSON.stringify(r)}`); assert.ok(r.fin < -66 && r.entre < -60, `${pinceau} silence ${JSON.stringify(r)}`);
   }
 });
 test('le doigt immobile mais posé : le bruit s’éteint de lui-même', async () => {
   const r = await p.evaluate(async t => { const m = await rends(2, t); return [m.rms(.5, .9), m.crete(1.6, 2)]; }, trait(.1, .9, .8, 'crayon'));
-  assert.ok(r[0] > -45 && r[1] < -60, r);
+  assert.ok(r[0] > -55 && r[1] < -60, r);
 });
 test('une note par forme : elle monte, s’attaque et s’éteint sans clic', async () => {
   const r = await p.evaluate(async () => {

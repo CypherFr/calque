@@ -109,3 +109,8 @@ Fait. Contrat :
 ## 16. Toujours à l'horizontale (demande du client ; remplace l'écran « Tourne ton téléphone »)
 - iOS ne laisse pas un site bloquer la rotation. Sur un téléphone debout (ou à la rotation verrouillée), `index.html` passe à `couche.html`, qui montre le jeu dans un `iframe` de même origine tourné d'un quart de tour : tailles, doigts, styles et requêtes média y sont ceux d'un écran large, sans rien changer au jeu. On y reste ensuite, même si l'écran tourne.
 - Les marges de l'encoche sont passées au cadre (`--sh`, `--sd`, `--sb`, `--sg`, avec `env()` par défaut). Le sens (`calque-sens`) se retourne par un bouton, proposé une fois puis rangé dans la pause.
+
+## 17. Fluidité, cadre, pinceaux fins, bruit
+- Mesures (processeur ralenti 4 fois, sans carte graphique, tableau Expert à 192 traits) : 27 → 17 ms par image en traçant avec la loupe, 27 → 17 ms en zoomant, 130-430 → moins de 60 ms au lever du doigt. `colorie` garde son résultat par forme et ne note que sur demande ; la loupe recopie un damier préparé (`voile`) ; pendant un geste, le damier et le cadre sont déplacés en CSS ; canvas à 2 pixels par point au plus.
+- Autour d'un tableau (modèles à grand fond), rien ne se peint : `Drawing.limite`, et un papier par-dessus (`#hors`).
+- La réglette descend à quelques pixels d'écran quelle que soit la forme. Le frottement du pinceau est un bruit brun, grave et bien plus bas.

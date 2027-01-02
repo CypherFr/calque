@@ -39,8 +39,8 @@
 
     // Une petite salle : l'écho d'un bruit qui s'éteint.
     function salle() {
-      const c = ctx.createConvolver(), l = ctx.sampleRate * 2.2 | 0, b = ctx.createBuffer(2, l, ctx.sampleRate), r = hasard(7);
-      for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); for (let i = 0; i < l; i++) d[i] = (r() * 2 - 1) * (1 - i / l) ** 3.2; } c.buffer = b; return c;
+      const c = ctx.createConvolver(), l = ctx.sampleRate * 1.7 | 0, b = ctx.createBuffer(1, l, ctx.sampleRate), r = Math.random;
+      { const d = b.getChannelData(0); let e = 1; const u = Math.exp(-5.5 / l); for (let i = 0; i < l; i++) { d[i] = (r() * 2 - 1) * e; e *= u; } } c.buffer = b; return c;
     }
     function branche() {
       sortie = ctx.createGain(); sortie.gain.value = 0; sortie.connect(ctx.destination); entree = ctx.createGain(); const doux = ctx.createBiquadFilter(), echo = ctx.createGain(); doux.type = 'lowpass'; doux.frequency.value = 2600; echo.gain.value = .35;

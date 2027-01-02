@@ -15,10 +15,10 @@
   const ACCORD = [5, 7, 8];
   // Le frottement de chaque pinceau : hauteur du souffle (Hz), largeur du filtre, niveau, part de grain.
   const FROTTE = {
-    crayon: [2500, .7, .85, 1], stylo: [2100, .8, .7, .55], plume: [2900, 1, .8, .8], feutre: [1300, .8, .9, .35], surligneur: [1100, .8, .9, .3],
-    pastel: [1500, .6, .95, 1], pinceau: [900, .6, .9, .25], aquarelle: [700, .6, .9, .1], aerographe: [3200, .5, .45, 0], gomme: [600, .7, 1.3, .7]
+    crayon: [900, .5, .9, .35], stylo: [620, .5, .8, .1], plume: [1000, .5, .8, .25], feutre: [480, .5, 1, .08], surligneur: [460, .5, 1, .05],
+    pastel: [700, .45, 1, .4], pinceau: [420, .5, .85, .05], aquarelle: [360, .5, .7, 0], aerographe: [800, .4, .6, 0], gomme: [380, .5, .85, .2]
   };
-  const DOUX = .18;                                  // niveau du frottement à pleine vitesse
+  const DOUX = .055;                                  // niveau du frottement à pleine vitesse : un souffle grave et feutré, comme un pinceau sur du papier épais, sans le « tss » des aigus
   const borne = v => Math.max(0, Math.min(1, +v || 0));
   // La vitesse 0..1 d'un doigt qui a fait px pixels d'écran en ms millisecondes.
   const allure = (px, ms) => borne(px / Math.max(ms, 4) / .9);
@@ -29,8 +29,9 @@
   function souffle(ctx, grain) {
     const n = 3 * ctx.sampleRate | 0, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0), pas = Math.round(ctx.sampleRate / 190), N = Math.ceil(n / pas);
     const bosses = Array.from({ length: N }, () => Math.random() ** 2 * 1.9);
-    for (let i = 0; i < n; i++) { const k = i / pas | 0, t = i / pas - k, e = bosses[k] + (bosses[(k + 1) % N] - bosses[k]) * t; d[i] = (Math.random() * 2 - 1) * (grain ? e : 1) * .6; }
-    return b;
+    // Un bruit brun : chaque instant ressemble au précédent, les aigus s'effacent. Ses deux bouts se rejoignent, la boucle ne s'entend pas.
+const m = 2048, s = new Float32Array(n + m); let v = 0; for (let i = 0; i < n + m; i++) { const k = (i / pas | 0) % N, t = i / pas % 1, e = bosses[k] + (bosses[(k + 1) % N] - bosses[k]) * t; v = v * .985 + (Math.random() * 2 - 1) * .11; s[i] = v * (grain ? .55 + .45 * e : 1) * 1.5; }
+    d.set(s.subarray(0, n)); for (let i = 0; i < m; i++) { const t = i / m; d[i] = s[i] * t + s[n + i] * (1 - t); } return b;
   }
 
   // contexte : pour les tests.
@@ -72,7 +73,7 @@
     }
     function lance(pinceau, t) {
       const [f, q, niveau, part] = FROTTE[pinceau] || FROTTE.stylo, sortie = ctx.createGain(), filtre = ctx.createBiquadFilter(), doux = ctx.createBiquadFilter(), sources = [];
-      filtre.type = 'bandpass'; filtre.Q.value = q; filtre.frequency.value = f * .8; doux.type = 'lowpass'; doux.frequency.value = Math.min(6000, f * 2.2); sortie.gain.value = 0;
+      filtre.type = 'bandpass'; filtre.Q.value = q; filtre.frequency.value = f * .8; doux.type = 'lowpass'; doux.frequency.value = Math.min(1800, f * 2); sortie.gain.value = 0;
       for (const [b, k] of [[grain, part], [lisse, 1 - part]]) if (k) {
         const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.loop = true; g.gain.value = k;
         s.connect(g).connect(filtre); s.start(t, Math.random() * 2.9); sources.push(s);
@@ -82,7 +83,7 @@
     }
     function silence() {
       const v = voix; voix = null; if (!v) return;
-      try { const t = ctx.currentTime, a = v.sortie.gain; a.cancelScheduledValues(t); a.setTargetAtTime(0, t, .03); for (const s of v.sources) s.stop(t + .35); } catch {}
+      try { const t = ctx.currentTime, a = v.sortie.gain; a.cancelScheduledValues(t); a.setTargetAtTime(0, t, .07); for (const s of v.sources) s.stop(t + .6); } catch {}
     }
 
     for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, eveille, { capture: true, passive: true });
@@ -99,9 +100,9 @@
           if (voix && voix.pinceau !== pinceau) silence();
           voix ||= lance(pinceau, t); if (voix.t >= 0 && t - voix.t < .02) return;
           const v = borne(vitesse), a = voix.sortie.gain; voix.t = t;
-          a.cancelScheduledValues(t); a.setTargetAtTime(DOUX * voix.niveau * v ** .7, t, .035);
-          a.setTargetAtTime(0, t + .1, .06);                     // le doigt s'arrête sans se lever : plus de nouvelles, plus de bruit
-          voix.filtre.frequency.setTargetAtTime(voix.f * (.8 + .5 * v), t, .06);
+          a.cancelScheduledValues(t); a.setTargetAtTime(DOUX * voix.niveau * v ** .8, t, .07);
+          a.setTargetAtTime(0, t + .12, .11);                     // le doigt s'arrête sans se lever : plus de nouvelles, plus de bruit
+          voix.filtre.frequency.setTargetAtTime(voix.f * (.85 + .3 * v), t, .12);
         });
       },
       silence,

@@ -311,13 +311,13 @@ parcours.formes = [COUCHE, async ({ p, menu, ferme, couleur, pipette, touch, str
     } await p.evaluate(() => document.querySelector('[data-brush=stylo]').click());
   });
   await step('le modèle reste au-dessus du dessin, le trait en cours au-dessus du modèle, et la loupe montre pareil', async () => {
-    assert.deepEqual(await p.evaluate(() => [...document.getElementById('paper').children].map(e => e.id)), ['loin', 'sous', 'ink', 'model', 'live', 'lines']);
+    assert.deepEqual(await p.evaluate(() => [...document.getElementById('paper').children].map(e => e.id)), ['loin', 'sous', 'ink', 'model', 'live', 'lines', 'hors']);
     await stroke(await guide(0, { n: 80 })); const g = await guide(1, { n: 60 }); await touch('touchStart', g[0]); for (const q of g.slice(1, 30)) await touch('touchMove', q); await wait(250); await shot('42-loupe');
     const [clair, fonce] = await p.evaluate(() => { const c = document.querySelector('#loupe canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let a = 0, b = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 2] > 200 && d[i] < 190) a++; if (d[i] > 180 && d[i + 2] < 110) b++; } return [a, b]; }); assert.ok(clair > 100, 'pas de bande dans la loupe'); assert.ok(fonce > 1000, 'pas de dessin dans la loupe'); await touch('touchEnd');
   });
   await step('une autre forme, pour la réglette', async () => { await menu('#back'); await p.tap('[data-id=soleil]'); await wait(200); });
   await step('la réglette change la largeur du pinceau qui colorie', async () => {
-    const large = () => p.evaluate(() => finesse(0)), a = await large(), box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + 20, box.y + box.height * .8); const b = await large(); assert.ok(b < a * .8, `${a} puis ${b}`); await stroke(await guide(0, { a: 0, b: .1 })); await wait(200); await shot('44-epais');
+    const large = () => p.evaluate(() => finesse(0)), a = await large(), box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + 20, box.y + box.height * .8); const b = await large(); assert.ok(b < a * .8, `${a} puis ${b}`); await p.touchscreen.tap(box.x + 20, box.y + box.height - 6); const px = await p.evaluate(() => finesse(0) * document.querySelector('#model g g').getScreenCTM().a); assert.ok(px < 4.5, 'le plus fin fait ' + px + ' px'); await p.touchscreen.tap(box.x + 20, box.y + box.height * .8); await stroke(await guide(0, { a: 0, b: .1 })); await wait(200); await shot('44-epais');
     const w = await p.evaluate(async () => { const db = await new Promise(ok => { const r = indexedDB.open('calque', 1); r.onsuccess = () => ok(r.result); }), o = JSON.parse(await new Promise(ok => { const r = db.transaction('dessins').objectStore('dessins').get('soleil'); r.onsuccess = () => ok(r.result); })); db.close(); return o.s.at(-1).w / (Math.min(o.w, o.h) * .88 / 100); }); assert.ok(Math.abs(w - b) < .02, `${w} et ${b}`);
   });
 }];
@@ -811,7 +811,7 @@ parcours.tourne = [COUCHE, async ({ p, menu, touch, stroke, guide, taps, dark, z
   });
 }];
 // Le grand fond d'un tableau est là d'avance : rien ne l'enlève, il ne compte pas comme un dessin, et le mode Libre s'en passe.
-parcours.fond = [COUCHE, async ({ p, menu, stroke, guide, dedans, pixel, dark, status, shot, step }) => {
+parcours.fond = [COUCHE, async ({ p, touch, menu, stroke, guide, dedans, pixel, dark, status, shot, step }) => {
   const bleu = async q => proche(await pixel('ink', q[0], q[1]), q[2]);
   await step('les six tableaux Expert et le paysage, et eux seuls, ont leur fond rempli d’avance', async () => {
     assert.deepEqual(await p.evaluate(() => MODELS.filter(aFond).map(m => m.id).sort()), await p.evaluate(() => MODELS.filter(m => m.niveau === 4 || m.id === 'paysage').map(m => m.id).sort()));
@@ -822,6 +822,12 @@ parcours.fond = [COUCHE, async ({ p, menu, stroke, guide, dedans, pixel, dark, s
     await menu('#clear'); await p.tap('#yes'); await wait(300); assert.match(await status(), /^Forme 2/); assert.ok(await bleu(q)); await p.tap('#undo'); assert.match(await status(), /^Forme 3/);
     await wait(300); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); await wait(400); assert.match(await status(), /^Forme 3/); assert.ok(await dark('ink') > 1000);
     while (await p.isEnabled('#undo')) await p.tap('#undo'); await wait(300); assert.equal(await contenu(p, 'renardlune'), null, 'un fond seul n’est pas un dessin');
+  });
+  await step('autour du tableau, le papier reste blanc : ni en traçant, ni ensuite, ni sur l’image', async () => {
+    const vue = async (x, y) => { const b = await p.screenshot({ clip: { x: x - 1, y: y - 1, width: 3, height: 3 } }); return p.evaluate(async s => { const i = new Image; i.src = 'data:image/png;base64,' + s; await i.decode(); const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = i.width; c.height = i.height; g.drawImage(i, 0, 0); return [...g.getImageData(i.width >> 1, i.height >> 1, 1, 1).data].slice(0, 3); }, b.toString('base64')); }, blanc = c => Math.min(...c) > 250;
+    const r = await p.evaluate(() => { const b = document.querySelector('#hors path').getBBox(), m = document.querySelector('#hors path').getScreenCTM(), d = document.querySelector('#hors path').getAttribute('d').match(/M(-?[\d.]+) (-?[\d.]+)V(-?[\d.]+)H(-?[\d.]+)V(-?[\d.]+)z$/).slice(1).map(Number); return [d[0] * m.a + m.e, d[1] * m.d + m.f, d[3] * m.a + m.e, d[2] * m.d + m.f]; }), y = Math.round((r[1] + r[3]) / 2), x = Math.round(r[2]);
+    await touch('touchStart', [x - 40, y]); await touch('touchMove', [x + 20, y]); await touch('touchMove', [x + 60, y]); await wait(100); assert.ok(blanc(await vue(x + 30, y)), 'peint dehors en traçant'); await touch('touchEnd'); await wait(150); assert.ok(blanc(await vue(x + 30, y)), 'peint dehors'); assert.ok(!blanc(await vue(x - 20, y))); await shot('83-cadre'); await p.tap('#undo');
+    const s = await p.isEnabled('#undo'); await stroke([[x + 30, y], [x + 60, y + 40]]); assert.equal(await p.isEnabled('#undo'), s, 'un trait tout dehors est gardé'); await stroke([[x - 40, y], [x + 60, y]]); const n = await p.evaluate(async () => { document.getElementById('finish').click(); await new Promise(ok => setTimeout(ok, 500)); const i = document.getElementById('result'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = i.naturalWidth; c.height = i.naturalHeight; g.drawImage(i, 0, 0); const d = g.getImageData(c.width - 40, 0, 40, c.height).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (Math.min(d[k], d[k + 1], d[k + 2]) < 240) n++; return n; }); assert.equal(n, 0, 'l’image a de la couleur autour du tableau'); await p.tap('#resume'); await wait(300); while (await p.isEnabled('#undo')) await p.tap('#undo');
   });
   await step('Libre dès le départ : feuille blanche ; Guidé ramène le fond', async () => {
     await menu('#free'); await wait(300); assert.equal(await dark('ink'), 0); await shot('82-fond-libre'); await menu('#guided'); await wait(300); assert.ok(await dark('ink') > 1000); assert.match(await status(), /^Forme 2/);

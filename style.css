@@ -40,9 +40,10 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 #draw button:focus-visible{box-shadow:0 0 0 2px #fff}
 #stage{position:absolute;inset:0;overflow:clip;background:var(--sheet);touch-action:none}
 #paper{position:absolute;inset:0;isolation:isolate;cursor:crosshair;touch-action:none}
-#paper>canvas,#model{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform-origin:0 0}
+#paper>canvas,#model,#hors{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform-origin:0 0}
 #paper>#loin{width:auto;height:auto;visibility:hidden}      /* le dessin entier, en grossier, autour de l'image nette pendant un zoom */
 .guide #lines{opacity:.4}      /* les calques posés au-dessus s'effacent un peu devant le modèle à suivre */
+#hors{fill:var(--sheet);fill-rule:evenodd}
 #model{fill:none;stroke-linecap:round;stroke-linejoin:round}
 /* Le modèle est au-dessus du dessin : chaque ligne a un liseré clair, pour se lire sur toutes les couleurs. */
 #model .avenir{transition:opacity .25s}#model.faint .avenir{opacity:.4}#model.off .avenir{opacity:0}
