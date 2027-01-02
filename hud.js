@@ -182,6 +182,9 @@
     $('ghost').onclick = () => change({ ghost: (s.ghost + 1) % 3 });
     for (const [id, cle] of [['keepLines', 'keepLines'], ['aideBtn', 'aide'], ['loupeBtn', 'loupe'], ['styletBtn', 'loupeStylet'], ['sonsBtn', 'sons'], ['musiqueBtn', 'musique']]) $(id).onclick = () => change({ [cle]: !s[cle] });
     $('reprendre').onclick = closeMenus;
+    // Ouvrir son appli de musique, ou dire qu'elle joue déjà, coupe la musique du jeu, et elle seule. L'interrupteur la rallume.
+    $('persoBtn').onclick = () => $('perso').showModal(); $('persoNon').onclick = () => $('perso').close();
+    for (const e of [...document.querySelectorAll('#perso a'), $('persoDeja')]) e.addEventListener('click', () => { change({ musique: false }); $('perso').close(); });
     for (const a of ['undo', 'redo', 'clear', 'oublie', 'finish', 'back', 'resetView']) $(a).onclick = () => { closeMenus(); h[a]?.(); };
     // Quand la hauteur manque, les calques passent dans la ligne du haut, pour que la réglette garde une vraie course.
     // Les boutons à la taille choisie (s.taille, de 0 à 1 : de 0,8 à 1,4 fois), tant que la colonne tient dans la hauteur.

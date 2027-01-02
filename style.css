@@ -128,10 +128,12 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 [role=switch] i::after{content:"";position:absolute;inset:3px auto 3px 3px;width:16px;border-radius:50%;background:currentColor;transition:transform .15s}
 [role=switch][aria-checked=true] i{background:var(--solid);border-color:var(--solid);color:var(--onsolid)}[role=switch][aria-checked=true] i::after{transform:translateX(18px)}
 .reglage{display:flex;align-items:center;gap:10px;padding-left:6px;font-size:15px;font-weight:600;line-height:1.15}.reglage .slide{min-width:130px}
+.applis{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:14px 0}.applis a{display:grid;place-items:center;min-height:46px;padding:0 16px;border-radius:12px;background:var(--solid);color:var(--onsolid);font-weight:700;text-decoration:none}
+
 /* La pause : une feuille au milieu de l'écran, le dessin assombri derrière */
 #scrim.sombre{z-index:3;background:#2b051699}
-#menu.open{position:fixed;z-index:4;inset:0;margin:auto;height:fit-content;width:min(760px,calc(100% - 2*max(12px,env(safe-area-inset-left),env(safe-area-inset-right))));max-height:calc(100% - 16px);display:grid;grid-template-columns:minmax(200px,5fr) minmax(0,9fr);gap:10px 22px;padding:14px 18px;border-radius:22px;outline:0}
-#menu.open{background:color-mix(in srgb,var(--menu),var(--table) 100%)}@supports not (background:color-mix(in srgb,red,blue)){#menu.open{background:var(--table)}}
+#menu.open{position:fixed;z-index:4;inset:0;margin:auto;height:fit-content;width:min(760px,calc(100% - 2*max(12px,env(safe-area-inset-left),env(safe-area-inset-right))));max-height:calc(100% - 16px);display:grid;grid-template-columns:minmax(200px,5fr) minmax(0,9fr);gap:6px 22px;padding:11px 18px;border-radius:22px;outline:0}#menu .choses{gap:2px}
+#menu.open{background:linear-gradient(var(--menu) 0 0),var(--table)}
 #menu #finish{background:var(--press);color:var(--ink)}
 #menu h2{margin:0 0 2px;font-size:25px;line-height:1.1}#menu h3{margin:0 6px;font-size:13px;opacity:.75}
 .reglages{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;align-content:start}.reglages section{display:grid;align-content:start;gap:2px;min-width:0}
@@ -189,3 +191,4 @@ dialog::backdrop{background:#4a0a2488}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:5;transform:translateX(-50%);margin:0;padding:10px 18px;border-radius:14px;background:#4a0a24;color:#fff;width:max-content;max-width:calc(100vw - 32px);text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.full,#tourne .tel{animation:none!important}#tourne .tel{transform:rotate(90deg)}}
+#perso{max-width:min(560px,calc(100vw - 24px));padding:16px 22px}

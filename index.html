@@ -70,6 +70,7 @@
       <button id="ghost" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM12 16c-3-2-4.2-3.6-4.2-5.2a2.1 2.1 0 0 1 4.2-.7 2.1 2.1 0 0 1 4.2.7c0 1.6-1.2 3.2-4.2 5.2z"/></svg><span></span></button>
       <button id="clear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>Tout effacer</button>
       <button id="oublie" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM9 9.5l6 6M15 9.5l-6 6"/></svg>Supprimer ce modèle</button>
+      <button id="persoBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3M4 14h3.5v6H6a2 2 0 0 1-2-2zM20 14h-3.5v6H18a2 2 0 0 0 2-2z"/></svg>Ma musique</button>
       <button id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Retour à l’accueil</button>
     </div>
     <div class="reglages">
@@ -108,6 +109,13 @@
   <h2 id="askTitle">Tout effacer ?</h2>
   <p>Ton dessin repart de zéro. Tu peux encore revenir en arrière avec Annuler.</p>
   <div class="row"><button id="yes" class="solid">Effacer</button><button id="no">Garder mon dessin</button></div>
+</dialog>
+<!-- Sa propre musique : le jeu se tait et ouvre l'appli ; le son continue dessous. De simples liens, aucun compte n'est relié. -->
+<dialog id="perso" aria-labelledby="persoTitre">
+  <h2 id="persoTitre">Ta musique</h2>
+  <p>Lance un titre ou un podcast dans ton appli, puis reviens ici : il continue pendant que tu dessines. La musique du jeu se coupe.</p>
+  <div class="applis"><a href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer">Spotify</a><a href="https://music.apple.com/" target="_blank" rel="noopener noreferrer">Apple Music</a><a href="https://podcasts.apple.com/" target="_blank" rel="noopener noreferrer">Podcasts</a><a href="https://www.deezer.com/" target="_blank" rel="noopener noreferrer">Deezer</a><a href="https://music.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube Music</a></div>
+  <div class="row"><button id="persoDeja">C’est déjà lancé</button><button id="persoNon">Annuler</button></div>
 </dialog>
 <dialog id="oter" aria-labelledby="oterTitle">
   <h2 id="oterTitle">Supprimer ce modèle ?</h2>

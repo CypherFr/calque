@@ -454,7 +454,7 @@ const surFeuille = (p, w = v) => ({ x: p.x * w.k + w.x, y: p.y * w.k + w.y }), o
 const ECART = 14, rates = { g: -1, n: 0 };
 const permis = g => Math.round(ECART * (rates.g === g && rates.n > 1 ? 1.5 : 1) / v.k * 2) / 2;
 function start(pt) {
-  if (!current || geste || $('ask').open || $('oter').open) return false;
+  if (!current || geste || $('ask').open || $('oter').open || $('perso').open) return false;
   if (hud.menuOpen) { hud.closeMenus(); return false; }
   $('note').className = ''; Fete.range(); if (perime && tool !== 'pipette') vite();
   const d = doc(), eye = pt.type === 'pen' ? prefs.loupeStylet : pt.type === 'touch' && prefs.loupe; $('toast').classList.remove('show');
