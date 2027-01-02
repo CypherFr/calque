@@ -54,7 +54,8 @@
     // actif : le calque où l'on dessine. caches : les calques qu'on ne voit pas ; cacher n'est pas un pas, pour ne rien perdre de ce qui est annulé.
     constructor(w, h) { this.w = w; this.h = h; this.steps = []; this.undone = []; this.free = false; this.actif = 0; this.caches = []; }
     add(step) { this.steps.push(step); this.undone = []; }
-    clear() { if (this.visible().length) this.add({ t: 'vide' }); }
+    get touche() { return this.visible().some(s => !s.fond); }      // y a-t-il autre chose que le fond posé d'avance ?
+    clear() { if (this.touche) this.add({ t: 'vide' }); }
     undo() { if (this.steps.length) this.undone.push(this.steps.pop()); this.#recale(); }
     redo() { if (this.undone.length) this.steps.push(this.undone.pop()); this.#recale(); }
     #recale() { if (!this.pile.includes(this.actif)) this.actif = this.pile.at(-1); }
@@ -63,7 +64,11 @@
     // Les pas qui comptent, dans l'ordre où ils ont été faits : depuis le dernier « Tout effacer », sur les calques qui existent encore.
     visible() {
       const c = this.#cache(); if (c.vis) return c.vis;
-      const ids = this.pile; return c.vis = this.steps.slice(this.steps.findLastIndex(s => s.t === 'vide') + 1).filter(s => s.t !== 'calques' && ids.includes(s.k || 0));
+      const ids = this.pile, vis = this.steps.slice(this.steps.findLastIndex(s => s.t === 'vide') + 1).filter(s => s.t !== 'calques' && ids.includes(s.k || 0));
+      // fond : () => le grand fond du modèle, posé d'avance sous tout le reste, ou null. Ce n'est pas un pas : ni Annuler ni « Tout effacer » ne l'enlèvent, et il n'est pas enregistré.
+      // Un fond déjà suivi à la main le remplace, et une feuille prise en Libre dès le début s'en passe.
+      const fond = ids.includes(0) && !vis.some(s => s.g === 0) && (!this.free || vis.some(s => s.g !== undefined) || this.steps.some(s => s.libre)) && this.fond?.();
+      return c.vis = fond ? [fond, ...vis] : vis;
     }
 
     /* Les calques, du bas vers le haut. */
@@ -90,10 +95,10 @@
     coucheDe(s) { if (this.ancien) return s.g === undefined ? 'ink' : 'lines'; const d = this.pile.indexOf(s.k || 0) - this.pile.indexOf(this.actif); return d < 0 ? 'sous' : d ? 'lines' : 'ink'; }
 
     // Rien à montrer : aucun trait, ou seulement des traits guidés gommés depuis.
-    get empty() { const vis = this.visible(); return !vis.some((s, i) => s.t !== 'gomme' && (s.g === undefined || partEffacee(s, gommesSur(vis, i)) < 0.5)); }
+    get empty() { const vis = this.visible(); return !vis.some((s, i) => s.t !== 'gomme' && !s.fond && (s.g === undefined || partEffacee(s, gommesSur(vis, i)) < 0.5)); }
     #cache() {
-      const { steps } = this, n = steps.length, last = steps[n - 1];
-      if (this.#vu?.steps !== steps || this.#vu.n !== n || this.#vu.last !== last) this.#vu = { steps, n, last };
+      const { steps, free, fond } = this, n = steps.length, last = steps[n - 1], vu = this.#vu;
+      if (vu?.steps !== steps || vu.n !== n || vu.last !== last || vu.free !== free || vu.fond !== fond) this.#vu = { steps, n, last, free, fond };
       return this.#vu;
     }
     // Un dessin des versions 1 à 3, guidé par les anciens modèles, faits de traits : il s'affiche en deux couches, les traits guidés par-dessus le coloriage.
@@ -107,7 +112,7 @@
       const vis = this.visible(), out = [];
       vis.forEach((s, i) => { if (s.n !== undefined) out[s.g] = i; });
       out.forEach((i, g) => {
-        const reste = this.guides && vis[i].v === 2 ? this.suivi(g).part >= RESTE : partEffacee(vis[i], gommesSur(vis, i)) < 0.5;
+        const reste = vis[i].fond || (this.guides && vis[i].v === 2 ? this.suivi(g).part >= RESTE : partEffacee(vis[i], gommesSur(vis, i)) < 0.5);
         if (reste) out[g] = vis[i]; else delete out[g];
       });
       return c.lines = out;
@@ -143,7 +148,7 @@
     }
     next(total) { const l = this.lines(); for (let g = 0; g < total; g++) if (!l[g]) return g; return -1; }
     get guided() { return this.lines().filter(Boolean); }
-    get average() { const g = this.guided; return g.length ? Math.round(g.reduce((a, s) => a + s.n, 0) / g.length) : 0; }
+    get average() { const g = this.guided.filter(s => !s.fond); return g.length ? Math.round(g.reduce((a, s) => a + s.n, 0) / g.length) : 0; }
     // La page et toute l'encre, même dessinée hors de la page. r remplace la page (pour cadrer au plus près).
     bounds(r = { x: 0, y: 0, w: this.w, h: this.h }) {
       const c = this.#cache(), id = [r.x, r.y, r.w, r.h, this.caches].join(); if (c[id]) return { ...c[id] };

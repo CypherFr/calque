@@ -61,6 +61,7 @@ async function loadAll() {
       c.continue();
     };
   });
+  for (const m of ALL) if (drawings[m.id]) guidesDe(m, drawings[m.id]);
 }
 // Un modèle tiré d'une image du joueur est gardé avec les dessins, sous la clé « modele:<id> ».
 const MODELE = 'modele:', importe = o => typeof o?.id === 'string' && Array.isArray(o.el) && o.el.length && o.el.every(e => /^#[0-9a-f]{6}$/.test(e.f) && /^M[\dMLCQAZ .,-]+$/.test(e.d)) ? { id: o.id, name: String(o.name || 'Mon image').slice(0, 24), niveau: 4, importe: true, el: o.el, strokes: o.el.map(e => e.d), ink: o.el.map(e => e.f) } : null;
@@ -122,7 +123,16 @@ const doc = () => drawings[current.id];
 const complete = (m, d) => m.strokes.length > 0 && (d.ancien ? d.guided.length >= m.avant : guidesDe(m, d).next(m.strokes.length) < 0);
 // Donne au dessin les éléments de son modèle, à leur place sur la page, pour qu'il sache où il en est.
 function guidesDe(m, d) {
-  let g; d.guides ||= () => g ||= (({ k, x, y }) => m.el.map(e => ({ u: k, plein: !!e.f, p: guide(e.d).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); return d;
+  let g; d.guides ||= () => g ||= (({ k, x, y }) => m.el.map(e => ({ u: k, plein: !!e.f, p: guide(e.d).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); let f; d.fond ||= () => f === undefined ? f = aFond(m) ? { ...(({ p, u }) => ({ t: 'stylo', c: m.el[0].f, w: CONTOUR * u, p, r: [p] }))(d.guides()[0]), g: 0, v: 2, n: 100, m: 1, fond: true } : null : f; return d;
+}
+// Le premier élément est-il un grand rectangle sous tous les autres ? Le suivre n'a rien d'amusant : il est rempli d'avance.
+const fonds = {};
+function aFond(m) {
+  return fonds[m.id] ??= m.el.length > 1 && !!m.el[0].f && (() => {
+    const cadre = e => guide(e.d).pts.reduce((b, v, i) => { const a = i % 2; b[a] = Math.min(b[a], v); b[a + 2] = Math.max(b[a + 2], v); return b; }, [100, 100, 0, 0]), { pts } = guide(m.el[0].d), [x0, y0, x1, y1] = cadre(m.el[0]); let s = 0;
+    for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) s += pts[j] * pts[i + 1] - pts[i] * pts[j + 1];
+    return Math.max(x1 - x0, y1 - y0) > 90 && Math.abs(s) / 2 > .97 * (x1 - x0) * (y1 - y0) && m.el.every(e => { const b = cadre(e); return b[0] > x0 - 1 && b[1] > y0 - 1 && b[2] < x1 + 1 && b[3] < y1 + 1; });
+  })();
 }
 // Un dessin ancien suivait un autre modèle : il se continue librement.
 const guiding = () => current.strokes.length > 0 && !doc().free && !doc().ancien && !complete(current, doc());
@@ -308,7 +318,7 @@ function refresh() {
   if (on && prefs.auto) autoColor = Couleurs.trait(current, i);
   hud.set({
     tool, brush: prefs.brush, size: size(), opacity: prefs.opacity, color: prefs.color, auto: prefs.auto, autoColor, recent: prefs.recent, loupe: prefs.loupe, lissage: prefs.lissage, aide: prefs.aide, sons: prefs.sons, guide: on, calques: d.calques, actif: d.actif,
-    hasModel: total > 0, importe: !!current.importe, free: d.free, whole, ancien, ghost, keepLines: prefs.keepLines, canUndo: d.canUndo, canRedo: d.canRedo, canClear: d.visible().length > 0,
+    hasModel: total > 0, importe: !!current.importe, free: d.free, whole, ancien, ghost, keepLines: prefs.keepLines, canUndo: d.canUndo, canRedo: d.canRedo, canClear: d.touche,
     reel: on ? finesse(i) * place(d).k / Hud.width(prefs.brush, prefs.sizes[prefs.brush] ?? Hud.sizeOf(prefs.brush)) : 1,      // pour que l'aperçu montre la vraie épaisseur
     status: whole ? `Réussi à ${d.average} %. ${ancien ? 'Continue comme tu veux !' : 'Ajoute des ombres et des détails !'}` : on ? `${current.el[i].f ? 'Forme' : 'Trait'} ${n + 1} sur ${total}` : ancien ? 'Ton dessin d’avant. Continue comme tu veux !' : 'À toi de dessiner',
     bref: whole ? `${d.average} %, bravo` : ancien ? 'Dessin d’avant' : '', progress: on ? (n + Math.min(.95, d.suivi(i).part)) / total : null, count: `${n + 1}/${total}`
@@ -601,7 +611,7 @@ const calls = {
     for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe', 'lissage', 'aide', 'sons']) if (p[k] !== undefined) prefs[k] = p[k];
     if (p.ghost !== undefined) ghost = p.ghost; if (p.sons !== undefined) sons.actif = p.sons;
     keepSoon();
-    if (p.free !== undefined) { $('toast').classList.remove('show'); change(d => { d.free = p.free; }); cale(); } else refresh();
+    if (p.free !== undefined) { $('toast').classList.remove('show'); change(d => { d.free = p.free; }); if (!cale()) refait(); } else refresh();
   }
 };
 const sons = Sons.create({ actif: prefs.sons }), hud = Hud.create(calls);

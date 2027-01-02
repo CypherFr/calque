@@ -127,7 +127,7 @@ const LOTS = 9; for (let lot = 0; lot < LOTS; lot++) parcours['modeles' + (lot +
   await step(ids.length + ' modèles se terminent et ressemblent à leur illustration', async () => {
     for (const [id, n] of ids) {
       await p.evaluate(id => document.querySelector(`[data-id=${id}]`).click(), id);
-      for (let i = 0; i < n; i++) { const avant = await status(); await stroke(await guide(i, { w: .6, n: 44, b: 1.01 })); if (await status() === avant) await stroke(await guide(i, { w: .6, n: 60 })); assert.notEqual(await status(), avant, `${id} bloqué à l'élément ${i}`); }
+      for (let i = await p.evaluate(id => aFond(MODELS.find(m => m.id === id)) ? 1 : 0, id); i < n; i++) { const avant = await status(); await stroke(await guide(i, { w: .6, n: 44, b: 1.01 })); if (await status() === avant) await stroke(await guide(i, { w: .6, n: 60 })); assert.notEqual(await status(), avant, `${id} bloqué à l'élément ${i}`); }
       assert.match(await status(), /^Réussi/);
       const d = await p.evaluate(id => {      // part des pixels du modèle dont la couleur est fausse
         const M = MODELS.find(m => m.id === id), ink = document.getElementById('ink'), c = document.createElement('canvas'), g = c.getContext('2d'), m = document.querySelector('#model g g').getCTM(), k = ink.width / ink.clientWidth; c.width = ink.width; c.height = ink.height; g.setTransform(m.a * k, 0, 0, m.a * k, m.e * k, m.f * k); g.lineCap = g.lineJoin = 'round';
@@ -527,7 +527,8 @@ parcours.formats = [COUCHE, async ({ p, menu, ferme, shot, step }) => {
   await step('sur tous les modèles, le dessin occupe au moins 80 % de la hauteur d’un iPhone', async () => {
     await p.setViewportSize(COUCHE.viewport); await p.emulateMedia({ reducedMotion: 'reduce' }); await p.reload(); await p.waitForSelector('.sheet');
     assert.deepEqual(await p.evaluate(async () => {
-      const out = []; for (const m of MODELS) { document.querySelector(`[data-id=${m.id}]`).click(); let a = 1e9, b = 0; for (const e of document.querySelectorAll('#model .avenir path,#model .band path')) { const r = e.getBoundingClientRect(); if (r.height) { a = Math.min(a, r.top); b = Math.max(b, r.bottom); } } if ((b - a) / innerHeight < .8) out.push(m.id + ' ' + ((b - a) / innerHeight).toFixed(2)); document.getElementById('back').click(); } return out;
+      const out = []; for (const m of MODELS) { document.querySelector(`[data-id=${m.id}]`).click(); let a = 1e9, b = 0; for (const e of document.querySelectorAll('#model .avenir path,#model .band path')) { const r = e.getBoundingClientRect(); if (r.height) { a = Math.min(a, r.top); b = Math.max(b, r.bottom); } } if (aFond(m)) { const g = document.querySelector('#model g g').getScreenCTM(), y = guide(m.el[0].d).pts.filter((_, i) => i % 2).map(y => y * g.d + g.f); a = Math.min(a, ...y); b = Math.max(b, ...y); }      // le fond, déjà peint, n'a plus de ligne à suivre
+        if ((b - a) / innerHeight < .8) out.push(m.id + ' ' + ((b - a) / innerHeight).toFixed(2)); document.getElementById('back').click(); } return out;
     }), []);
   });
 }];
@@ -696,18 +697,35 @@ parcours.fin = [COUCHE, async ({ p, stroke, menu, touch, shot, step }) => {
     }
   });
 }];
+// Le grand fond d'un tableau est là d'avance : rien ne l'enlève, il ne compte pas comme un dessin, et le mode Libre s'en passe.
+parcours.fond = [COUCHE, async ({ p, menu, stroke, guide, dedans, pixel, dark, status, shot, step }) => {
+  const bleu = async q => proche(await pixel('ink', q[0], q[1]), q[2]);
+  await step('les six tableaux Expert et le paysage, et eux seuls, ont leur fond rempli d’avance', async () => {
+    assert.deepEqual(await p.evaluate(() => MODELS.filter(aFond).map(m => m.id).sort()), await p.evaluate(() => MODELS.filter(m => m.niveau === 4 || m.id === 'paysage').map(m => m.id).sort()));
+  });
+  await step('ouvrir, annuler, effacer, rouvrir : le fond reste ; la forme 2 attend', async () => {
+    await p.evaluate(() => document.querySelector('[data-id=renardlune]').click()); await wait(600); const q = await dedans(0, 1); assert.ok(await bleu(q)); assert.match(await status(), /^Forme 2 sur 60/); assert.ok(await p.isDisabled('#undo')); await shot('80-fond');
+    await stroke(await guide(1, { b: 1.01 })); assert.match(await status(), /^Forme 3/); await shot('81-fond-suite'); await p.tap('#undo'); assert.match(await status(), /^Forme 2/); assert.ok(await bleu(q)); await p.tap('#redo');
+    await menu('#clear'); await p.tap('#yes'); await wait(300); assert.match(await status(), /^Forme 2/); assert.ok(await bleu(q)); await p.tap('#undo'); assert.match(await status(), /^Forme 3/);
+    await wait(300); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); await wait(400); assert.match(await status(), /^Forme 3/); assert.ok(await dark('ink') > 1000);
+    while (await p.isEnabled('#undo')) await p.tap('#undo'); await wait(300); assert.equal(await contenu(p, 'renardlune'), null, 'un fond seul n’est pas un dessin');
+  });
+  await step('Libre dès le départ : feuille blanche ; Guidé ramène le fond', async () => {
+    await menu('#free'); await wait(300); assert.equal(await dark('ink'), 0); await shot('82-fond-libre'); await menu('#guided'); await wait(300); assert.ok(await dark('ink') > 1000); assert.match(await status(), /^Forme 2/);
+  });
+}];
 // L'accueil : catégories, dernier dessin, tableaux Expert, et un modèle tiré d'une image.
 parcours.accueil = [COUCHE, async ({ p, menu, stroke, guide, status, shot, step }) => {
   await step('les modèles sont rangés, les tableaux Expert y sont, et l’on reprend le dernier dessin', async () => {
     await wait(1900); await shot('70-accueil'); await p.tap('[data-id=chat]'); await stroke(await guide(0)); await menu('#back'); await wait(700); assert.equal(await p.getAttribute('.acc-vedette', 'data-vedette'), 'chat'); await shot('71-reprendre');
     await p.tap('.acc-vedette'); assert.match(await status(), /^Forme 2/); await menu('#back'); await p.tap('[data-cat=n4]'); await wait(900); assert.equal(await p.locator('.acc-contenu .sheet').count(), 6); await shot('72-expert');
-    await p.tap('[data-id=renardlune]'); await wait(900); await shot('73-tableau'); assert.match(await status(), /^Forme 1 sur 60/); await menu('#back');
+    await p.tap('[data-id=renardlune]'); await wait(900); await shot('73-tableau'); assert.match(await status(), /^Forme 2 sur 60/); await menu('#back');
   });
   await step('une image devient un modèle, gardé à la réouverture, puis supprimé avec son dessin', async () => {
     const png = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 600; c.height = 400; const o = (f, x, y, r) => { g.fillStyle = f; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }; g.fillStyle = '#8fd3ff'; g.fillRect(0, 0, 600, 400); o('#ffe14d', 300, 200, 150); o('#e2302b', 250, 170, 30); o('#e2302b', 350, 170, 30); return c.toDataURL().split(',')[1]; }), 'base64');
     await p.tap('.acc-colonne [data-fait=importer]'); const [choix] = await Promise.all([p.waitForEvent('filechooser'), p.tap('.imp-vide')]); await choix.setFiles({ name: 'rond.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('.imp-oui:enabled'); await p.fill('.imp-nom input', 'Mon <rond>'); await wait(300); await shot('74-import'); await p.tap('.imp-oui');
-    assert.match(await status(), /^Forme 1 sur \d/); const id = await p.evaluate(() => sessionStorage.getItem('ouvert')); await wait(900); await shot('75-importe'); await stroke(await p.evaluate(() => { const e = document.querySelector('#model .damier'), m = e.getScreenCTM(), l = e.getTotalLength(); return Array.from({ length: 81 }, (_, i) => { const q = e.getPointAtLength(l * i / 80).matrixTransform(m); return [q.x, q.y]; }); })); assert.match(await status(), /^Forme 2 sur/);
-    await wait(300); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); assert.match(await status(), /^Forme 2 sur/); await menu('#back'); await p.tap('[data-cat=images]'); await wait(600); await shot('76-tes-images'); assert.equal(await p.textContent(`[data-id=${id}] b`), 'Mon <rond>');
+    assert.match(await status(), /^Forme 2 sur \d/); const id = await p.evaluate(() => sessionStorage.getItem('ouvert')); await wait(900); await shot('75-importe'); await stroke(await p.evaluate(() => { const e = document.querySelector('#model .damier'), m = e.getScreenCTM(), l = e.getTotalLength(); return Array.from({ length: 81 }, (_, i) => { const q = e.getPointAtLength(l * i / 80).matrixTransform(m); return [q.x, q.y]; }); })); assert.match(await status(), /^Forme 3 sur/);
+    await wait(300); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); assert.match(await status(), /^Forme 3 sur/); await menu('#back'); await p.tap('[data-cat=images]'); await wait(600); await shot('76-tes-images'); assert.equal(await p.textContent(`[data-id=${id}] b`), 'Mon <rond>');
     await p.tap(`[data-id=${id}]`); await menu('#oublie'); await wait(100); await shot('77-oter'); await p.tap('#oteOui'); await p.waitForSelector('.sheet'); assert.equal(await p.locator(`[data-id=${id}]`).count(), 0); assert.equal(await contenu(p, id), null); assert.equal(await contenu(p, 'modele:' + id), null); await p.reload(); await p.waitForSelector('.sheet'); assert.equal(await p.locator(`[data-id=${id}]`).count(), 0);
   });
 }];

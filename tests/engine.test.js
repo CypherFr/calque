@@ -294,3 +294,13 @@ test('un petit détail se fait avec un doigt décalé, s’il en a le droit, et 
   const o = Drawing.from(JSON.parse(JSON.stringify(d))); o.guides = d.guides; assert.equal(o.next(1), -1);
   assert.equal(suit(4, arc(0, .45, 3.2))[0].fini, false, 'une moitié ne suffit pas'); const grand = modele(arc(0, 1)), g = trait(arc(0, 1), { e: 2 }); grand.suivre(g, 0); assert.equal('e' in g, false);
 });
+
+test('le fond posé d’avance : sous tout, jamais annulé, jamais compté ni enregistré', () => {
+  const sol = [0, 0, 100, 0, 100, 100, 0, 100, 0, 0], rond = Array.from({ length: 82 }, (_, i) => 50 + 20 * (i % 2 ? Math.sin : Math.cos)((i >> 1) / 40 * 2 * Math.PI)), f = { t: 'stylo', c: '#123456', w: 1.6, p: sol, r: [sol], g: 0, v: 2, n: 100, m: 1, fond: true };
+  const d = modele(sol, rond); d.fond = () => f;
+  assert.equal(d.next(2), 1); assert.ok(d.empty); assert.equal(d.canUndo, false); assert.equal(d.average, 0); d.clear(); assert.equal(d.steps.length, 0);
+  d.suivre({ t: 'stylo', c: '#fff', w: 1.6, p: rond.map(v => v + 1) }, 1); assert.equal(d.next(2), -1); assert.equal(d.empty, false); assert.equal(d.visible()[0], f); assert.ok(d.average < 100, 'le fond gonfle la note');
+  assert.ok(!JSON.stringify(d).includes('fond')); d.clear(); assert.deepEqual(d.visible(), [f]); assert.equal(d.next(2), 1); d.undo(); d.undo();
+  d.free = true; assert.deepEqual(d.visible(), []); d.free = false; assert.deepEqual(d.visible(), [f]);
+  d.add({ t: 'stylo', c: '#fff', w: 1.6, p: sol, g: 0, v: 2, n: 90, m: 1, r: [sol] }); assert.equal(d.visible().length, 1, 'un fond déjà suivi à la main reste le sien');
+});

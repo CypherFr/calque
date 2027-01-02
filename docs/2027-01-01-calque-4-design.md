@@ -65,3 +65,4 @@ Fait. Contrat :
 - **Forme refaite** : `h` copie tout ce qui était posé au-dessus (formes, traits libres, pots), chaque copie avec les gommes passées sur elle (`z`).
 - **Calque ajouté depuis le guide** : le pas porte `libre: 1` ; l'annuler ramène au guide, le rétablir en sort.
 - **Gros dessin** : quand le contenu des couches change sans que la vue bouge (`refait`), le repeint se fait en tâche de fond ; un trait ou le pot l'achève d'abord à demi-définition (`vite`).
+- **Grand fond** (demande du client) : si le premier élément est un grand rectangle sous tous les autres (les six tableaux Expert, le paysage, la plupart des images importées), il est rempli d'avance (`Drawing.fond`). Ce n'est pas un pas : ni Annuler ni « Tout effacer » ne l'enlèvent, il ne compte pas dans la note et n'est pas enregistré. Une feuille prise en Libre dès le début s'en passe ; un fond déjà suivi à la main est gardé.
