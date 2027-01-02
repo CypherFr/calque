@@ -43,7 +43,7 @@
 .accueil .acc-libre svg{position:absolute;inset:0;width:100%;height:100%;stroke:none}
 .accueil .acc-libre:active>span:first-child{transform:rotate(-1.5deg) scale(.97)}
 .acc-libre b{margin-top:7px;font-size:16px;font-weight:700;line-height:1.25}.acc-libre>span:last-child{font-size:14px;line-height:20px}
-.acc-colonne .acc-rond{position:relative}.acc-colonne .acc-pieces{position:absolute;left:50%;bottom:-5px;display:flex;align-items:center;gap:2px;padding:1px 6px 1px 2px;border-radius:10px;background:#fff;color:#4a0a24;font-size:12px;font-weight:800;line-height:1.2;transform:translateX(-50%);font-variant-numeric:tabular-nums}
+.acc-colonne .acc-rond{position:relative}.acc-colonne .acc-pieces{position:absolute;left:62%;top:-9px;display:flex;align-items:center;gap:2px;padding:1px 6px 1px 2px;border-radius:10px;background:#fff;color:#4a0a24;font-size:12px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
 .accueil .acc-colonne .acc-pieces .piece{width:13px;height:13px}
 .accueil .acc-colonne button{min-height:60px}
 
