@@ -39,7 +39,7 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 #draw,#draw button{touch-action:none}
 #draw button:focus-visible{box-shadow:0 0 0 2px #fff}
 #stage{position:absolute;inset:0;overflow:clip;background:var(--sheet);touch-action:none}
-#paper{position:absolute;inset:0;isolation:isolate;cursor:crosshair;touch-action:none;overflow:clip}
+#paper{position:absolute;inset:0;isolation:isolate;cursor:crosshair;touch-action:none}
 #paper>canvas,#model{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform-origin:0 0}
 #paper>#loin{width:auto;height:auto;visibility:hidden}      /* le dessin entier, en grossier, autour de l'image nette pendant un zoom */
 .guide #lines{opacity:.4}      /* les calques posés au-dessus s'effacent un peu devant le modèle à suivre */
@@ -51,7 +51,7 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 #model .damier{opacity:.88}
 /* La loupe, et la bulle qui la présente une fois */
 #loupe{position:absolute;left:0;top:0;z-index:1;pointer-events:none;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #4a0a2426,0 5px 20px #4a0a2459;opacity:0;transition:opacity .12s,transform .16s ease-out}
-#loupe.on{opacity:1}#loupe canvas{display:block;width:100%;height:100%;border-radius:50%}
+#loupe.on{opacity:1}#loupe canvas{display:block;transform:rotate(var(--angle,0rad));width:100%;height:100%;border-radius:50%}
 #loupeTip{position:absolute;z-index:1;margin:0;max-width:190px;padding:8px 12px;border-radius:14px;background:#4a0a24;color:#fff;font-size:14px;font-weight:600;line-height:1.3;pointer-events:none}
 #note{position:absolute;z-index:2;transform:translate(-50%,-50%);pointer-events:none;opacity:0;color:#fff;background:var(--blue);border-radius:14px;padding:4px 12px;font-weight:700;font-size:17px;white-space:nowrap}
 #note.show{animation:pop 1.3s both}

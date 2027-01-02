@@ -7,7 +7,8 @@ const BLANK = { id: 'page', name: 'Page blanche', strokes: [], el: [] };
 const ALL = [BLANK, ...MODELS];                      // et les modèles tirés des images du joueur, ajoutés au démarrage
 const STAR = on => `<svg class="star${on ? ' on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/></svg>`;
 const starRow = n => [1, 2, 3].map(i => STAR(i <= n)).join('');
-const dpr = () => Math.min(3, devicePixelRatio || 1);
+// Tournée de travers, la feuille déborde de l'écran : un peu moins fine, pour ne pas épuiser la mémoire.
+const dpr = () => { const s = $('stage'), p = $('paper'), q = p.clientWidth * p.clientHeight / (s.clientWidth * s.clientHeight || 1); return Math.min(3, devicePixelRatio || 1) / Math.max(1, Math.sqrt((q || 1) / 1.6)); };
 
 /* ---------- Réglages, gardés d'une fois sur l'autre ---------- */
 // sizes : position de la réglette (0..1) pour chaque pinceau, et pour la gomme.
@@ -161,7 +162,7 @@ function openDrawing(id) {
   remember(id); Accueil.vider($('home')); show('draw'); ghost = 0; tool = 'pinceau';
   hud.closeMenus(); const d = guidesDe(current, drawings[id] ||= new Drawing(PAGE, PAGE)); if (guiding()) d.actif = 0;
   v ||= { k: 1, x: 0, y: 0 }; rates.g = -1; refresh(); laying = true; view.reset(false); laying = false; layout(); refresh(); proche = false; if (detaille()) suivante();
-  if (!prefs.gestesVus && navigator.maxTouchPoints > 0) { prefs.gestesVus = true; keep(); loupe.dire('Écarte deux doigts pour zoomer. Touche à deux doigts pour annuler.', hud.insets()); }
+  if (!prefs.gestesVus && navigator.maxTouchPoints > 0) { prefs.gestesVus = true; keep(); loupe.dire('Deux doigts : écarte-les pour zoomer, tourne-les pour tourner la page. Touche à deux doigts pour annuler.', hud.insets()); }
 }
 // Une feuille encore vierge prend la forme de la place libre, et la reprend si l'écran tourne.
 function neuve() {
@@ -204,7 +205,12 @@ function onView(w, moving) {
   else { trouble = true; $('paper').dataset.flou = ''; if (!autour) deplie(); glisse(); veille(); }
   zoomed();
 }
-const target = () => { const r = dpr(), s = $('stage'); return { k: v.k * r, x: v.x * r, y: v.y * r, r, v, W: Math.max(1, Math.round(s.clientWidth * r)), H: Math.max(1, Math.round(s.clientHeight * r)) }; };
+// La feuille a pris un autre angle : ses canvas aussi changent de taille, et sont repeints tout de suite (à demi-définition si le dessin est gros).
+function tourne(w, a) {
+  v = w; bouge = false; vu = performance.now(); document.documentElement.style.setProperty('--angle', a + 'rad'); if (!current || laying) return; calee = ecran(); end();
+  if (duree() > 150) { trouble = perime = true; $('paper').dataset.flou = ''; vite(); taille('live'); veille(); } else repaint(); zoomed();
+}
+const target = () => { const r = dpr(), s = $('paper'); return { k: v.k * r, x: v.x * r, y: v.y * r, r, v, W: Math.max(1, Math.round(s.clientWidth * r)), H: Math.max(1, Math.round(s.clientHeight * r)) }; };
 const dansLines = s => doc().ancien && s.g !== undefined;
 // Ce que coûterait un repeint complet, en ms : mesuré au dernier, et réévalué quand des traits s'ajoutent.
 const duree = () => Math.max(cost, base.n ? base.ms / base.n * doc().couches.ink.length : 0);
@@ -214,7 +220,7 @@ function repaint() {
   for (const id of COUCHES) { taille(id); layer(id); }
   last = performance.now(); if (base.neuf || !base.canvas) cost = last - t; base.neuf = false; clair(); veille();
 }
-function taille(id) { const c = $(id), plein = id === 'ink' || id === 'live' || doc().couches[id].length, W = plein ? m.W : 1, H = plein ? m.H : 1; if (c.width !== W) c.width = W; if (c.height !== H) c.height = H; c.style.transform = ''; }
+function taille(id) { const c = $(id), plein = id === 'ink' || id === 'live' || doc().couches[id].length, W = plein ? m.W : 1, H = plein ? m.H : 1; if (c.width !== W) c.width = W; if (c.height !== H) c.height = H; c.style.transform = ''; c.style.width = W / m.r + 'px'; c.style.height = H / m.r + 'px'; }
 // Les couches ont changé de contenu, pas la vue. Un petit dessin se repeint tout de suite ; un gros, à l'abri, sans rien figer.
 function refait() { if (duree() < 40) return repaint(); trouble = perime = true; presque = null; $('paper').dataset.flou = ''; veille(); }
 // On en a besoin maintenant : le travail de fond est fini d'un coup, à demi-définition si le dessin est gros.
@@ -280,7 +286,7 @@ function retouche(s) {
   if (!grossir(performance.now() + 250)) return repaint();
   fige(); const d = doc(); if (d.ancien) { layer('lines'); if (dansLines(s)) return; }
   for (const id of s.t === 'vide' ? COUCHES : [d.coucheDe(s)]) {
-    if (id === 'lines' && d.ancien) continue; const c = $(id); if (c.width !== m.W || c.height !== m.H) { c.width = m.W; c.height = m.H; }
+    if (id === 'lines' && d.ancien) continue; const c = $(id); if (c.width !== m.W || c.height !== m.H) { c.width = m.W; c.height = m.H; c.style.width = m.W / m.r + 'px'; c.style.height = m.H / m.r + 'px'; }
     const g = g2(id), { to } = loin, k = m.k / to.k, b = s.t === 'vide' ? null : box(s), i = loin[id].canvas;
     g.save(); g.beginPath(); if (b) g.rect(Math.floor(b.x0 * m.k + m.x) - 2, Math.floor(b.y0 * m.k + m.y) - 2, Math.ceil((b.x1 - b.x0) * m.k) + 5, Math.ceil((b.y1 - b.y0) * m.k) + 5); else g.rect(0, 0, m.W, m.H);
     g.clip(); g.clearRect(0, 0, m.W, m.H); if (i) g.drawImage(i, m.x - to.x * k, m.y - to.y * k, to.W * k, to.H * k); g.restore();
@@ -443,7 +449,7 @@ function autoAt(pt) {
 /* ---------- Le geste ---------- */
 const live = createLive({ sous: $('sous'), ink: $('ink'), lines: $('lines'), live: $('live') });
 const prise = pt => inkAt(pt, 8) || (doc().ancien ? null : modelAt(pt));      // ce que prend la pipette
-const onScreen = p => ({ x: p.x * v.k + v.x, y: p.y * v.k + v.y });
+const surFeuille = (p, w = v) => ({ x: p.x * w.k + w.x, y: p.y * w.k + w.y }), onScreen = (p, w) => view.scene(surFeuille(p, w));      // un point de la page, dans la feuille ; et à l'écran, où la feuille est peut-être tournée
 // Un doigt n'est pas plus précis que ça, quelle que soit la taille du modèle à l'écran (px). Après deux essais manqués sur le même élément, on est plus large.
 const ECART = 14, rates = { g: -1, n: 0 };
 const permis = g => Math.round(ECART * (rates.g === g && rates.n > 1 ? 1.5 : 1) / v.k * 2) / 2;
@@ -486,7 +492,7 @@ function move(pts) {
 }
 // Ce que voit la loupe : n px de côté autour de p, agrandis z fois.
 function magnify(g, p, n, z) {
-  const w = n / z, x = Math.round(p.x * m.r - w / 2), y = Math.round(p.y * m.r - w / 2);
+  p = view.feuille(p); const w = n / z, x = Math.round(p.x * m.r - w / 2), y = Math.round(p.y * m.r - w / 2);
   g.setTransform(1, 0, 0, 1, 0, 0); live.peek(g, x, y, w, z, () => { g.setTransform(z * m.k, 0, 0, z * m.k, (m.x - x) * z, (m.y - y) * z); modelOn(g); g.setTransform(1, 0, 0, 1, 0, 0); });
   return geste.tool === 'gomme' ? { rayon: geste.s.w / 2 * v.k } : { c: geste.s ? geste.s.c : geste.c };
 }
@@ -556,8 +562,8 @@ function approche(d, i, anime = true) {
 let proche = false;                        // la vue s'est approchée d'elle-même
 // Zoomé, l'élément suivant peut être hors de l'écran, sans que rien le dise : la vue s'y déplace. Rend la vue où l'on arrive.
 function suivante() {
-  const d = doc(), i = d.next(current.strokes.length); if (!guiding()) { if (proche) { proche = false; view.reset(true); } return v; }
-  if (detaille()) { const w = approche(d, i); if (w) return w; if (proche) { proche = false; view.reset(true); return view.but; } }
+  const d = doc(), i = d.next(current.strokes.length); if (!guiding()) { if (proche) { proche = false; view.rentre(true); } return v; }
+  if (detaille()) { const w = approche(d, i); if (w) return w; if (proche) { proche = false; view.rentre(true); return view.but; } }
   if (view.home) return v;
   const { p, u } = d.guides()[i], r = 2 * u, b = box({ p, w: 2 * r }); return view.montre({ x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 }, 8);
 }
@@ -576,7 +582,7 @@ function verse(pt, c) {
     const s = { t: 'pot', c, w: 0, p: [], r: [bordDe(q).map(a => Math.round(a * 100) / 100)], ...(d.actif ? { k: d.actif } : {}) }; return pose1(s, pt, g);
   }
   if (trouble && (perime || presque !== v)) vite();
-  const d = doc(), r = dpr(), W = m.W / r, H = m.H / r, e = Math.min(r, Math.sqrt(5.5e5 / (W * H))), cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), ici = onScreen(pt);
+  const d = doc(), r = dpr(), W = m.W / r, H = m.H / r, e = Math.min(r, Math.sqrt(5.5e5 / (W * H))), cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), ici = surFeuille(pt);
   cv.width = Math.round(W * e); cv.height = Math.round(H * e); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
   for (const id of COUCHES) if ($(id).width > 1) g.drawImage($(id), 0, 0, cv.width, cv.height);
   const reste = ghost === 2 || d.ancien || complete(current, d) ? [] : current.strokes.filter((_, i) => !d.lines()[i]);
@@ -597,10 +603,10 @@ function contoursDe({ width, height }) { const c = document.createElement('canva
 function recente(c) { if (prefs.recent[0] !== c) { prefs.recent = [c, ...prefs.recent.filter(x => x !== c)].slice(0, 6); keepSoon(); } }
 // Un mot près de at, là où il cache le moins la bande à suivre, dans la vue w.
 function note(at, text, w = v) {
-  const o = $('note'), { x, y } = onScreen(at), i = hud.insets(), W = $('stage').clientWidth, H = $('stage').clientHeight, half = text.length * 4.6 + 20, put = (a, b, c) => Math.max(a, Math.min(c, b));
+  const o = $('note'), { x, y } = onScreen(at, w), i = hud.insets(), W = $('stage').clientWidth, H = $('stage').clientHeight, half = text.length * 4.6 + 20, put = (a, b, c) => Math.max(a, Math.min(c, b));
   const places = [[x, y - 42], [x, y + 46], [x - half - 34, y], [x + half + 34, y], [x - half - 34, y - 60], [x + half + 34, y - 60], [0, 0], [W, 0], [0, H], [W, H]].map(([a, b]) => [put(half + i.left, a, W - half - i.right), put(i.top + 24, b, H - i.bottom - 24)]);
-  const { p, band } = scene, pts = band ? guide(current.strokes[band.i]).pts : [], l = []; if (band) { for (let j = 0; j < pts.length; j += 2) l.push([pts[j], pts[j + 1], 1]); }
-  const gene = ([a, b]) => l.reduce((n, [q, r, z]) => n + (Math.abs((q * p.k + p.x) * w.k + w.x - a) < half + 8 && Math.abs((r * p.k + p.y) * w.k + w.y - b) < 24 ? z : 0), 0);
+  const { p, band } = scene, pts = band ? guide(current.strokes[band.i]).pts : [], l = []; if (band) for (let j = 0; j < pts.length; j += 6) { const q = onScreen({ x: pts[j] * p.k + p.x, y: pts[j + 1] * p.k + p.y }, w); l.push([q.x, q.y, 1]); }
+  const gene = ([a, b]) => l.reduce((n, [q, r, z]) => n + (Math.abs(q - a) < half + 8 && Math.abs(r - b) < 24 ? z : 0), 0);
   const [a, b] = places.map(q => [q, gene(q)]).reduce((u, q) => q[1] < u[1] ? q : u)[0];
   o.textContent = text; o.className = ''; void o.offsetWidth; o.className = 'show'; o.style.left = a + 'px'; o.style.top = b + 'px';
 }
@@ -622,7 +628,7 @@ function step(back, said) {
   else if (s.t === 'vide') COUCHES.forEach(layer);
   else { const id = d.coucheDe(s); if (id === 'ink' || duree() < 40) layer(id); else { trouble = true; $('paper').dataset.flou = ''; retouche(s); veille(); } }      // un autre calque, et un gros dessin : vite et grossier d'abord
   if (detaille() && !ancien && avant !== d.next(current.strokes.length)) suivante();
-  if (said) { const i = hud.insets(), W = $('stage').clientWidth; note({ x: (W / 2 - v.x) / v.k, y: (i.top + 80 - v.y) / v.k }, back ? 'Annulé' : 'Rétabli'); }
+  if (said) { const i = hud.insets(), W = $('stage').clientWidth; const q = view.feuille({ x: W / 2, y: i.top + 80 }); note({ x: (q.x - v.x) / v.k, y: (q.y - v.y) / v.k }, back ? 'Annulé' : 'Rétabli'); }
 }
 // Le panneau des calques. Dessiner sur un autre calque que celui du modèle, c'est dessiner librement.
 function calque(f, id) {
@@ -734,7 +740,7 @@ const pause = () => { end(); keep(); };
 addEventListener('pagehide', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 const loupe = Loupe.create($('stage'));
-const view = View.create($('stage'), { start, move, end, cancel, view: onView, undo: () => step(true, true), redo: () => step(false, true) }, $('draw'));
+const view = View.create($('stage'), { start, move, end, cancel, view: onView, tourne, undo: () => step(true, true), redo: () => step(false, true) }, $('draw'));
 const sizer = new ResizeObserver(() => { if (current && !$('draw').hidden && calee !== ecran()) layout(); }); sizer.observe($('stage')); sizer.observe($('outils'));      // après celui de la vue
 // Là où c'est permis (Android, appli installée), l'écran reste couché. iOS ne le permet pas : voir #tourne.
 const couche = () => { try { screen.orientation.lock('landscape').catch(() => {}); } catch {} }; couche(); addEventListener('pointerup', couche, { once: true });

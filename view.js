@@ -1,5 +1,7 @@
 // Vue et gestes : zoom et déplacement à deux doigts, touchers brefs, et qui a le droit de dessiner.
 // La vue v = { k, x, y } est en px CSS relatifs à la scène : écran = page * k + (x, y).
+// La feuille peut tourner (a, en radians) : c'est tout l'élément #paper qui pivote autour du milieu de la scène, assez grand pour en couvrir les coins.
+// Tout le reste (noyau, app, moteur) travaille dans le repère de la feuille, droit ; seuls scene() et feuille() passent de l'un à l'autre.
 // calc (géométrie) et noyau (machine à états) ne touchent pas au DOM ; create les branche sur la scène.
 (function (root) {
   const MIN = 0.5, MAX = 24;       // zoom permis, par rapport à l'accueil
@@ -7,6 +9,7 @@
   const JEU = 3, BREF = 400;       // px ignorés avant de bouger la vue ; durée maximale d'un toucher bref (ms)
   const PAUME = 2000;              // après le stylet, un doigt seul ne dessine pas (ms)
   const JOINT = 500;               // un doigt posé à côté de la feuille depuis moins longtemps que ça peut zoomer (ms) ; au-delà, c'est une main qui tient l'appareil
+  const TOURNE = 0.16, DROIT = 0.13;      // on ne tourne qu'au-delà de 9° ; relâchée à moins de 7° d'un quart de tour, la feuille s'y cale
   const AIMANT = 0.1;              // relâché à moins de 10 % de l'accueil : on y retourne
   const entre = (a, n, b) => Math.max(a, Math.min(b, n));
   const ecart = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
@@ -14,6 +17,16 @@
   /* ---------- Géométrie ---------- */
   const calc = {
     // Cadrage d'accueil : le rectangle de page centré dans la zone que le HUD laisse libre.
+    // La taille de la feuille tournée de a qui couvre une scène W×H.
+    etendue(W, H, a) { const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)); return s < 1e-9 ? { w: W, h: H } : { w: Math.ceil(W * c + H * s), h: Math.ceil(W * s + H * c) }; },
+    // Un point de la scène (s : sa taille) dans la feuille (f : sa taille) tournée de a, et l'inverse. Leurs milieux se confondent.
+    feuille(p, s, f, a) { const c = Math.cos(a), i = Math.sin(a), x = p.x - s.w / 2, y = p.y - s.h / 2; return a ? { x: f.w / 2 + x * c + y * i, y: f.h / 2 - x * i + y * c } : { x: p.x, y: p.y }; },
+    scene(q, s, f, a) { const c = Math.cos(a), i = Math.sin(a), x = q.x - f.w / 2, y = q.y - f.h / 2; return a ? { x: s.w / 2 + x * c - y * i, y: s.h / 2 + x * i + y * c } : { x: q.x, y: q.y }; },
+    // Le même cadrage pour la feuille tournée : même échelle d'accueil, le milieu de la zone libre à sa place.
+    penche(c, a) {
+      if (!a) return c; const f = calc.etendue(c.W, c.H, a), m = calc.feuille({ x: c.cx, y: c.cy }, { w: c.W, h: c.H }, f, a), { k } = c.home, l = Math.min(c.w, c.h);
+      return { W: f.w, H: f.h, cx: m.x, cy: m.y, w: l, h: l, home: { k, x: m.x - (c.cx - c.home.x), y: m.y - (c.cy - c.home.y) } };
+    },
     cadre(rect, W, H, { top = 0, right = 0, bottom = 0, left = 0 } = {}) {
       const w = Math.max(1, W - left - right), h = Math.max(1, H - top - bottom), cx = left + w / 2, cy = top + h / 2;
       const k = Math.min(w / rect.w, h / rect.h);
@@ -115,6 +128,11 @@
       if (g.n === 2) h.undo(); else h.redo();
     }
 
+    function suit() {
+      const q = calc.prise(avec('doigt')), w = calc.ancre(prise.p, prise.k * q.r / prise.r, q.x, q.y, c);
+      if (w.k !== v.k || w.x !== v.x || w.y !== v.y) dit(w, true);
+    }
+
     const api = {
       // joint : un doigt déjà posé à côté de la feuille. Il ne dessine pas, mais compte pour le zoom.
       down(e, joint) {
@@ -146,16 +164,19 @@
       move(e, suite = [e]) {
         if (e.type === 'pen') stylet = e.t;              // même en survol
         const p = pts.get(e.id); if (!p) return;
-        p.x = e.x; p.y = e.y; p.pressure = e.pressure;
+        p.x = e.x; p.y = e.y; if (e.pressure !== undefined) p.pressure = e.pressure;
         for (const q of suite) p.loin = Math.max(p.loin, Math.hypot(q.x - p.x0, q.y - p.y0));
         if (p.role === 'trait') return h.move(suite.map(q => point(p, q)));
         if (p.role !== 'doigt' || !prise) return;
         if (p.loin > JEU) geste.actif = true;
         if (p.loin > COURT) geste.loin = true;
-        if (!geste.actif) return;
-        const q = calc.prise(avec('doigt')), w = calc.ancre(prise.p, prise.k * q.r / prise.r, q.x, q.y, c);
-        if (w.k !== v.k || w.x !== v.x || w.y !== v.y) dit(w, true);
+        if (geste.actif) suit();
       },
+      // La feuille a tourné sous les doigts : leurs nouvelles places, d'un coup.
+      poses(l) { if (!prise) return; for (const q of l) { const p = pts.get(q.id); if (p) { p.x = q.x; p.y = q.y; } } geste.actif = geste.loin = true; suit(); },
+      get doigts() { return prise ? avec('doigt').map(p => p.id) : []; },
+      // Un autre cadrage, avec la vue qui lui correspond : rien ne bouge à l'écran.
+      recadre(neuf, w) { geler(); c = neuf; v = calc.borne(w, c); bouge = false; },
       up(e) {
         if (e.type === 'pen') stylet = e.t;
         const p = pts.get(e.id); if (!p) return;
@@ -184,8 +205,8 @@
       get vide() { return !pts.size; },
 
       // anime : la vue rejoint son nouveau cadrage en douceur.
-      setHome(rect, W, H, insets, anime) {
-        const neuf = calc.cadre(rect, W, H, insets);
+      setHome(rect, W, H, insets, anime, a = 0) {
+        const neuf = calc.penche(calc.cadre(rect, W, H, insets), a);
         if (pret && ['W', 'H', 'cx', 'cy'].every(i => neuf[i] === c[i]) && ['k', 'x', 'y'].every(i => neuf.home[i] === c.home[i])) return;
         if (pret) { api.interrompre(); fixer(); }
         const w = !pret || calc.chez(v, c) ? { ...neuf.home } : calc.suivre(v, c, neuf);
@@ -224,13 +245,35 @@
     const n = noyau(h, { raf: f => requestAnimationFrame(f), stop: i => cancelAnimationFrame(i), calme: () => matchMedia('(prefers-reduced-motion: reduce)').matches });
     const fin = new AbortController(), cadreur = new ResizeObserver(() => taille());
     let boite = mesure(), minuteur = 0, zoome = false, pincement = null, leve = 0;
+    // a : l'angle de la feuille, f : sa taille. bruts : les doigts, dans la scène. tour : la rotation en cours. vu : le dernier cadrage demandé.
+    let a = 0, f = { w: boite.w, h: boite.h }, tour = null, vu = null; const bruts = new Map, feuille = stage.querySelector('#paper') || stage;
     const sur = (cible, types, f) => { for (const t of types.split(' ')) cible.addEventListener(t, f, { passive: false, signal: fin.signal }); };
     function mesure() { const r = stage.getBoundingClientRect(); return { x: r.left + stage.clientLeft, y: r.top + stage.clientTop, w: stage.clientWidth, h: stage.clientHeight }; }
     function taille() {
       const b = mesure(); if (b.w !== boite.w || b.h !== boite.h) n.interrompre();
       boite = b;
     }
-    const lis = e => ({ id: e.pointerId, type: e.pointerType, x: e.clientX - boite.x, y: e.clientY - boite.y, pressure: e.pressure, t: e.timeStamp });
+    const lis = e => { const p = { x: e.clientX - boite.x, y: e.clientY - boite.y }; if (e.pointerType === 'touch') bruts.set(e.pointerId, p); return { id: e.pointerId, type: e.pointerType, ...calc.feuille(p, boite, f, a), pressure: e.pressure, t: e.timeStamp }; };
+    // Deux doigts qui pivotent font pivoter la feuille, passé un petit angle pour ne pas gêner le zoom. Pendant le geste elle garde sa taille ; elle couvre de nouveau toute la scène au lever.
+    function pivote() {
+      const l = n.doigts.map(id => [id, bruts.get(id)]).filter(q => q[1]); if (l.length < 2) return void (tour = null);
+      const [[i, p], [j, q]] = l, dir = Math.atan2(q.y - p.y, q.x - p.x), id = i + ',' + j; if (tour?.id !== id) return void (tour = { id, dir, a, actif: false });
+      const ecarte = Math.atan2(Math.sin(dir - tour.dir), Math.cos(dir - tour.dir)); if (!tour.actif) { if (Math.abs(ecarte) < TOURNE || ecart(p, q) < 50) return; tour.actif = true; tour.dir += Math.sign(ecarte) * TOURNE; }
+      a = entier(tour.a + dir - tour.dir); incline(); n.poses(l.map(([id, p]) => ({ id, ...calc.feuille(p, boite, f, a) })));
+    }
+    const entier = x => Math.atan2(Math.sin(x), Math.cos(x));
+    function incline(doux) {
+      const s = feuille.style; s.transition = doux && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'transform .3s' : ''; s.transform = a ? `rotate(${a}rad)` : '';
+      const plein = f.w === boite.w && f.h === boite.h; s.inset = plein ? '' : 'auto'; s.left = plein ? '' : (boite.w - f.w) / 2 + 'px'; s.top = plein ? '' : (boite.h - f.h) / 2 + 'px'; s.width = plein ? '' : f.w + 'px'; s.height = plein ? '' : f.h + 'px';
+    }
+    // La feuille prend l'angle b et la taille qui va avec. Ce qui est au milieu de l'écran y reste ; l'app repeint (h.tourne).
+    function cale(b, doux) {
+      const de = a, w = n.v, p = { x: (f.w / 2 - w.x) / w.k, y: (f.h / 2 - w.y) / w.k }; tour = null; if (Math.abs(b) < 1e-6) b = 0;
+      a = b; f = calc.etendue(boite.w, boite.h, a); n.recadre(calc.penche(calc.cadre(vu.rect, boite.w, boite.h, vu.insets), a), { k: w.k, x: f.w / 2 - p.x * w.k, y: f.h / 2 - p.y * w.k });
+      if (doux) { a = de; incline(); feuille.getBoundingClientRect(); a = b; } incline(doux); h.tourne?.(n.v, a);
+    }
+    // Les doigts se lèvent : presque droite, la feuille se cale.
+    function lache() { if (!tour?.actif || n.doigts.length > 1) { if (!n.doigts.length) tour = null; return; } const q = Math.round(a / (Math.PI / 2)) * Math.PI / 2; Math.abs(a - q) < DROIT ? cale(entier(q), true) : cale(a); }
     // Un bouton posé dans la scène garde son comportement normal.
     const bouton = e => e.target !== stage && !!e.target.closest?.('button,a,input,select,label,dialog');
 
@@ -241,22 +284,22 @@
       n.oublier(p => p.type !== 'touch' || p.t0 >= leve);
       try { stage.setPointerCapture(e.pointerId); } catch {}
       if (e.pointerType === 'touch') for (const q of voisins.values()) if (e.timeStamp - q.t < JOINT) { rejoints.add(q.id); n.down(q, true); }
-      voisins.clear(); n.down(lis(e));
+      voisins.clear(); n.down(lis(e)); pivote();      // l'angle de départ des deux doigts
     });
     // Un pincement peut commencer par un doigt sur la trousse ou une barre : posé juste avant l'autre, ce doigt zoome aussi et n'appuie sur rien.
     const voisins = new Map, rejoints = new Set; let muet = -1e9;
     if (bord) {
       sur(bord, 'pointerdown', e => { if (e.pointerType === 'touch' && !stage.contains(e.target) && !e.target.closest?.('.menu,.slide,dialog')) voisins.set(e.pointerId, lis(e)); });
-      sur(document, 'pointermove', e => { const q = voisins.get(e.pointerId); if (q) Object.assign(q, { x: lis(e).x, y: lis(e).y }); if (rejoints.has(e.pointerId)) n.move(lis(e)); });
-      sur(document, 'pointerup pointercancel', e => { voisins.delete(e.pointerId); if (rejoints.delete(e.pointerId)) { muet = e.timeStamp; e.type === 'pointerup' ? n.up(lis(e)) : n.cancel(lis(e)); } });
+      sur(document, 'pointermove', e => { const q = voisins.get(e.pointerId); if (q) Object.assign(q, { x: lis(e).x, y: lis(e).y }); if (rejoints.has(e.pointerId)) { n.move(lis(e)); pivote(); } });
+      sur(document, 'pointerup pointercancel', e => { voisins.delete(e.pointerId); if (rejoints.delete(e.pointerId)) { muet = e.timeStamp; e.type === 'pointerup' ? n.up(lis(e)) : n.cancel(lis(e)); } if (!stage.contains(e.target)) bruts.delete(e.pointerId); lache(); });
       bord.addEventListener('click', e => { if (e.timeStamp - muet < 400 && !stage.contains(e.target)) { e.stopPropagation(); e.preventDefault(); } }, { capture: true, signal: fin.signal });
     }
     sur(stage, 'pointermove', e => {
       const tous = e.getCoalescedEvents?.() || [];
-      n.move(lis(e), (tous.length ? tous : [e]).map(lis));
+      const l = (tous.length ? tous : [e]).map(lis); n.move(lis(e), l); if (e.pointerType === 'touch') pivote();
     });
-    sur(stage, 'pointerup', e => n.up(lis(e)));
-    sur(stage, 'pointercancel lostpointercapture', e => n.cancel(lis(e)));
+    sur(stage, 'pointerup', e => { n.up(lis(e)); bruts.delete(e.pointerId); lache(); });
+    sur(stage, 'pointercancel lostpointercapture', e => { n.cancel(lis(e)); bruts.delete(e.pointerId); lache(); });
     sur(document, 'visibilitychange', () => { if (document.hidden) n.oublier(); });
     sur(window, 'resize', taille); cadreur.observe(stage);
 
@@ -274,9 +317,9 @@
     });
 
     function calmer() { if (!minuteur) return; clearTimeout(minuteur); minuteur = 0; n.poser(zoome); zoome = false; }
-    function rouler(dx, dy, f, e) {
-      n.pas(dx, dy, f, e.clientX - boite.x, e.clientY - boite.y);
-      zoome ||= f !== 1; clearTimeout(minuteur); minuteur = setTimeout(calmer, 160);
+    function rouler(dx, dy, z, e) {
+      const q = calc.feuille({ x: e.clientX - boite.x, y: e.clientY - boite.y }, boite, f, a), c = Math.cos(a), s = Math.sin(a); n.pas(dx * c + dy * s, dy * c - dx * s, z, q.x, q.y);
+      zoome ||= z !== 1; clearTimeout(minuteur); minuteur = setTimeout(calmer, 160);
     }
     sur(stage, 'wheel', e => {
       e.preventDefault(); boite = mesure();
@@ -286,12 +329,15 @@
     });
 
     return {
-      setHome(rect, insets, anime) { boite = mesure(); calmer(); n.setHome(rect, boite.w, boite.h, insets, anime); },
+      setHome(rect, insets, anime) { boite = mesure(); calmer(); vu = { rect, insets }; f = calc.etendue(boite.w, boite.h, a); incline(); n.setHome(rect, boite.w, boite.h, insets, anime, a); },
       montre(rect, marge) { calmer(); return n.montre(rect, marge) || n.v; },
       centre(p, k) { calmer(); return n.centre(p, k) || n.v; },
-      reset(anime) { calmer(); n.reset(anime); },
+      reset(anime) { calmer(); if (a && vu) { n.interrompre(); cale(0, anime); } n.reset(anime); },
+      rentre(anime) { calmer(); n.reset(anime); },      // comme reset, mais la feuille reste tournée
       zoomAt(f, x, y) { calmer(); n.zoomAt(f, x, y); },
-      get v() { return n.v; }, get but() { return n.but; }, get zoom() { return n.zoom; }, get home() { return n.home; },
+      // Un point de la feuille dans la scène, et l'inverse.
+      scene: q => calc.scene(q, boite, f, a), feuille: p => calc.feuille(p, boite, f, a), get angle() { return a; },
+      get v() { return n.v; }, get but() { return n.but; }, get zoom() { return n.zoom; }, get home() { return !a && n.home; },
       destroy() { n.oublier(); clearTimeout(minuteur); n.interrompre(); cadreur.disconnect(); fin.abort(); }
     };
   }

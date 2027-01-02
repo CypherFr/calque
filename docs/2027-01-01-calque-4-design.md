@@ -80,3 +80,7 @@ Fait. Contrat :
 - `surface` découpe la forme en 420 cases environ, `colorie` mesure celles qui sont couvertes. Finie à 90 % ; les miettes qui restent prennent la couleur du dernier trait (`q`).
 - Le pinceau a la taille de la forme (`large`), et au moins 24 px à l'écran. Les lignes (`c`) se suivent toujours, en rayures.
 - Les dessins des versions 4 à 7 (`r` : rempli d'office) restent finis tels quels.
+
+## 11. Tourner la feuille
+- Deux doigts qui pivotent de plus de 9° tournent la feuille autour d'eux, en même temps qu'ils zooment et déplacent. C'est `#paper` qui est incliné en CSS ; le moteur, l'app et le noyau de la vue restent dans le repère droit de la feuille. `View.scene` et `View.feuille` passent de l'un à l'autre (`onScreen` pour la loupe, les mots et les fêtes ; `surFeuille` pour les canvas).
+- Au lever, la feuille prend la taille qui couvre la scène à cet angle (`calc.etendue`), et l'app repeint (`tourne`). À moins de 7° d'un quart de tour, elle s'y cale. Le bouton de recadrage la redresse ; `rentre` recadre sans la redresser. Un dessin s'ouvre toujours droit.

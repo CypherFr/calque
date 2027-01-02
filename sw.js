@@ -1,5 +1,5 @@
 // Hors ligne : tout est mis en réserve à l'installation. Changer VERSION à chaque mise en ligne.
-const VERSION = 'calque-8';
+const VERSION = 'calque-9';
 const FILES = ['./', 'index.html', 'style.css', 'recompenses.css', 'accueil.css', 'importer.css', 'engine.js', 'models.js', 'couleurs.js', 'view.js', 'hud.js', 'loupe.js', 'pot.js', 'sons.js', 'fete.js', 'galerie.js', 'accueil.js', 'importer.js', 'app.js', 'manifest.json', 'playwrite.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 // Une ancienne version vient d'être remplacée : les pages ouvertes se rechargent, sinon elles la montreraient encore une fois. Le dessin en cours est déjà enregistré.

@@ -26,12 +26,12 @@ async function lance(b, name, opts, f) {
   const stroke = async (pts, end = 'touchEnd') => { await touch('touchStart', pts[0]); await Promise.all(pts.slice(1).map(q => touch('touchMove', q))); await touch(end); };      // les positions sont envoyées d'affilée, sans attendre l'image entre deux
   // Le chemin d'un doigt qui colorie la forme d avec un pinceau large de L, à l'écran : des allers-retours, puis le tour pour les bords.
   await p.addInitScript(() => { window.zigzag = (d, L) => {
-    const m = document.querySelector('#model g g').getScreenCTM(), q = guide(d).pts, Y = q.filter((_, j) => j % 2), y0 = Math.min(...Y), y1 = Math.max(...Y), R = Math.max(1, Math.ceil((y1 - y0) / (L * .55))), t = []; let sens = 1;
+    const m = document.querySelector('#model g g').getScreenCTM(), K = Math.hypot(m.a, m.b), a = (x, y) => [x * m.a + y * m.c + m.e, x * m.b + y * m.d + m.f], q = guide(d).pts, Y = q.filter((_, j) => j % 2), y0 = Math.min(...Y), y1 = Math.max(...Y), R = Math.max(1, Math.ceil((y1 - y0) / (L * .55))), t = []; let sens = 1;
     for (let r = 0; r <= R; r++) {
       const y = y0 + (y1 - y0) * (.01 + .98 * r / R), X = []; for (let j = 0, k = q.length - 2; j < q.length; k = j, j += 2) if ((q[j + 1] > y) !== (q[k + 1] > y)) X.push(q[j] + (q[k] - q[j]) * (y - q[j + 1]) / (q[k + 1] - q[j + 1])); if (!X.length) continue;
-      const de = Math.min(...X), A = Math.max(...X), N = Math.max(1, Math.ceil((A - de) * m.a / 9)); for (let j = 0; j <= N; j++) { const u = sens > 0 ? j / N : 1 - j / N; t.push([(de + (A - de) * u) * m.a + m.e, y * m.d + m.f]); } sens = -sens;
+      const de = Math.min(...X), A = Math.max(...X), N = Math.max(1, Math.ceil((A - de) * K / 9)); for (let j = 0; j <= N; j++) { const u = sens > 0 ? j / N : 1 - j / N; t.push(a(de + (A - de) * u, y)); } sens = -sens;
     }
-    const pas = 2 * Math.max(1, Math.round(q.length / 2 / Math.max(12, guide(d).l * m.a / 9))); for (let j = 0; j <= q.length; j += pas) t.push([q[j % q.length] * m.a + m.e, q[(j + 1) % q.length] * m.d + m.f]); return t;
+    const pas = 2 * Math.max(1, Math.round(q.length / 2 / Math.max(12, guide(d).l * K / 9))); for (let j = 0; j <= q.length; j += pas) t.push(a(q[j % q.length], q[(j + 1) % q.length])); return t;
   }; });
   const T = {
     p, ctx, url, server, watch, touch, stroke,
@@ -305,7 +305,7 @@ parcours.formes = [COUCHE, async ({ p, menu, ferme, couleur, pipette, touch, str
     } await p.evaluate(() => document.querySelector('[data-brush=stylo]').click());
   });
   await step('le modèle reste au-dessus du dessin, le trait en cours au-dessus du modèle, et la loupe montre pareil', async () => {
-    assert.deepEqual(await p.evaluate(() => [...document.getElementById('paper').children].map(e => e.id)), ['loin', 'sous', 'ink', 'model', 'live', 'lines', 'note']);
+    assert.deepEqual(await p.evaluate(() => [...document.getElementById('paper').children].map(e => e.id)), ['loin', 'sous', 'ink', 'model', 'live', 'lines']);
     await stroke(await guide(0, { n: 80 })); const g = await guide(1, { n: 60 }); await touch('touchStart', g[0]); for (const q of g.slice(1, 30)) await touch('touchMove', q); await wait(250); await shot('42-loupe');
     const [clair, fonce] = await p.evaluate(() => { const c = document.querySelector('#loupe canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let a = 0, b = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 2] > 200 && d[i] < 190) a++; if (d[i] > 180 && d[i + 2] < 110) b++; } return [a, b]; }); assert.ok(clair > 100, 'pas de bande dans la loupe'); assert.ok(fonce > 1000, 'pas de dessin dans la loupe'); await touch('touchEnd');
   });
@@ -421,7 +421,7 @@ parcours.ancien = [COUCHE, async ({ p, menu, ferme, couleur, pipette, stroke, da
 parcours.loupe = [COUCHE, async ({ p, menu, ferme, couleur, pipette, touch, stroke, guide, shot, step }) => {
   const side = () => p.evaluate(() => { const r = document.getElementById('loupe').getBoundingClientRect(); return r.left + r.width / 2 < innerWidth / 2 ? 'gauche' : 'droite'; }), on = () => p.evaluate(() => document.getElementById('loupe').classList.contains('on'));
   await step('elle paraît en traçant, montre l’encre, change de côté et s’en va', async () => {
-    await p.tap('[data-id=chat]'); assert.match(await p.textContent('#loupeTip'), /deux doigts pour zoomer/); await p.waitForTimeout(900); await shot('22-gestes'); await stroke(await guide(0)); assert.match(await p.textContent('#loupeTip'), /deux doigts pour zoomer/); await p.tap('#undo');
+    await p.tap('[data-id=chat]'); assert.match(await p.textContent('#loupeTip'), /tourne-les pour tourner/); await p.waitForTimeout(900); await shot('22-gestes'); await stroke(await guide(0)); assert.match(await p.textContent('#loupeTip'), /tourne-les pour tourner/); await p.tap('#undo');
     await menu('#back'); await p.tap('[data-id=chat]'); assert.equal(await p.locator('#loupeTip').count(), 0); await p.waitForTimeout(300); await touch('touchStart', [700, 300]); await p.waitForTimeout(60); assert.equal(await on(), true, 'elle attend que le doigt bouge'); await touch('touchEnd'); assert.equal(await on(), false);
     const g = await guide(0); await touch('touchStart', g[0]); for (const q of g.slice(1, 24)) await touch('touchMove', q); await p.waitForTimeout(250); assert.ok(await on()); await shot('22-loupe'); const disc = await p.locator('#loupe').boundingBox(); assert.deepEqual([disc.width, disc.height], [121, 121]);
     assert.match(await p.textContent('#loupeTip'), /dans le menu/);
@@ -734,6 +734,30 @@ parcours.detail = [COUCHE, async ({ p, menu, touch, stroke, suite, status, shot,
     await wait(300); const libre = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => !/^(pan-x|pan-y|none|pan-x pan-y)$/.test(getComputedStyle(e).touchAction)).map(e => e.tagName + '#' + e.id)); assert.deepEqual(libre, []);
     await p.evaluate(() => { window.arrets = []; addEventListener('touchend', e => arrets.push(e.defaultPrevented)); }); const ici = await p.evaluate(() => { for (let x = 90; x < 840; x += 5) for (let y = 20; y < 380; y += 5) if ([0, -9, 9].every(a => [0, -9, 9].every(b => !document.elementFromPoint(x + a, y + b)?.closest('button')))) return [x, y]; }); for (let i = 0; i < 2; i++) { await touch('touchStart', ici); await touch('touchEnd'); } assert.deepEqual(await p.evaluate(() => arrets), [false, true]);
     await p.tap('[data-id=page]'); for (let i = 0; i < 3; i++) await stroke([[300 + 80 * i, 150], [340 + 80 * i, 220]]); await p.tap('#undo'); await p.tap('#undo'); await p.tap('#undo'); assert.ok(await p.isDisabled('#undo'));
+  });
+}];
+// Deux doigts tournent la feuille : le dessin suit les doigts, tout marche penché, et la feuille se redresse.
+parcours.tourne = [COUCHE, async ({ p, menu, touch, stroke, guide, taps, dark, zoom, status, shot, step }) => {
+  const angle = () => p.evaluate(() => { const m = document.querySelector('#model g g').getScreenCTM(); return Math.round(Math.atan2(m.b, m.a) * 1800 / Math.PI) / 10; }), ou = (x, y) => p.evaluate(([x, y]) => { const q = new DOMPoint(x, y).matrixTransform(document.querySelector('#model g g').getScreenCTM()); return [q.x, q.y]; }, [x, y]);
+  const net = () => p.waitForFunction(() => !('flou' in document.getElementById('paper').dataset));
+  // Deux doigts autour de (x, y), à r px, de l'angle de à l'angle a (degrés), écartés d'un facteur f.
+  const tourne = async (x, y, r, de, a, f = 1, n = 12) => { const d = (t, k) => { const q = t * Math.PI / 180, l = r * k; return [[x - l * Math.cos(q), y - l * Math.sin(q)], [x + l * Math.cos(q), y + l * Math.sin(q)]]; }; await touch('touchStart', d(de, 1)[0]); await touch('touchStart', ...d(de, 1)); for (let i = 1; i <= n; i++) { await touch('touchMove', ...d(de + (a - de) * i / n, 1 + (f - 1) * i / n)); await wait(12); } return async () => { await touch('touchEnd', [...d(a, f)[1], 1]); await touch('touchEnd'); await wait(380); await net(); }; };
+  // La couleur vue à l'écran, tous calques compris.
+  const vue = async (x, y) => { const b = await p.screenshot({ clip: { x: Math.round(x) - 1, y: Math.round(y) - 1, width: 3, height: 3 } }); return p.evaluate(async s => { const i = new Image; i.src = 'data:image/png;base64,' + s; await i.decode(); const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = i.width; c.height = i.height; g.drawImage(i, 0, 0); return [...g.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]; }, b.toString('base64')); };
+  await step('un petit pivot zoome sans tourner ; un vrai tourne, et le dessin reste sous les doigts', async () => {
+    await p.tap('[data-id=chat]'); for (let i = 0; i < 4; i++) await stroke(await guide(i)); await wait(300); await (await tourne(430, 200, 90, 0, 6, 1.5))(); assert.equal(await angle(), 0); assert.ok(await zoom() > 140); await p.tap('#resetView'); await wait(400);
+    const avant = await ou(50, 50), fin = await tourne(avant[0], avant[1], 90, 0, 49); const pendant = await ou(50, 50); assert.ok(Math.hypot(pendant[0] - avant[0], pendant[1] - avant[1]) < 2, 'le dessin glisse : ' + pendant); await shot('85-pendant'); await fin(); const a = await angle(); assert.ok(Math.abs(a - 40) < 1.5, a); const apres = await ou(50, 50); assert.ok(Math.hypot(apres[0] - avant[0], apres[1] - avant[1]) < 2, 'il saute au lever : ' + apres); await shot('86-penche'); assert.ok(await p.isVisible('#resetView'));
+  });
+  await step('penché, on colorie où l’on touche, la loupe montre le bon endroit, et les coins sont du papier', async () => {
+    const g = await guide(4); await touch('touchStart', g[0]); for (const q of g.slice(1, 20)) await touch('touchMove', q); await wait(150); await shot('87-loupe'); for (const q of g.slice(20)) await touch('touchMove', q); await touch('touchEnd'); assert.match(await status(), /^Forme 6 sur/); await wait(1500);
+    const [x, y] = await ou(28, 21); const c = await vue(x, y); assert.ok(proche(c, '#ffa9a3') || Math.hypot(c[0] - 255, c[1] - 166) < 40, 'oreille pas coloriée là où l’on touche : ' + c); await menu('#free'); await wait(300); await net(); const n = await dark('ink'); await stroke([[800, 300], [820, 340], [790, 360]]); assert.ok(await dark('ink') > n + 300, 'un coin ne répond pas'); await p.tap('#undo'); await menu('#guided'); await net();
+  });
+  await step('près d’un quart de tour, la feuille se cale ; le bouton la redresse ; annuler à deux doigts marche encore', async () => {
+    const de = await angle(); await (await tourne(430, 200, 90, 0, 90 - de + 9 - 4))(); assert.equal(await angle(), 90); await shot('88-quart'); const s = await status(); await taps([300, 200], [380, 200]); assert.notEqual(await status(), s); await p.tap('#resetView'); await wait(450); await net(); assert.equal(await angle(), 0); assert.equal(await zoom(), 100); assert.equal(await p.isVisible('#resetView'), false); assert.equal(await p.evaluate(() => document.getElementById('paper').clientWidth), 844);
+  });
+  await step('la feuille tournée et zoomée se déplace, et l’on rouvre le dessin bien droit', async () => {
+    await (await tourne(430, 200, 60, 0, 130, 2))(); assert.ok(Math.abs(await angle() - 121) < 2, await angle()); const a = await ou(50, 50); await touch('touchStart', [300, 200]); await touch('touchStart', [300, 200], [400, 200]); for (let i = 1; i <= 8; i++) await touch('touchMove', [300 + 5 * i, 200 + 4 * i], [400 + 5 * i, 200 + 4 * i]); await touch('touchEnd', [440, 232, 1]); await touch('touchEnd'); await wait(300); const b = await ou(50, 50); assert.ok(Math.abs(b[0] - a[0] - 40) < 3 && Math.abs(b[1] - a[1] - 32) < 3, [a, b].join()); await shot('89-zoome');
+    await p.setViewportSize({ width: 740, height: 340 }); await wait(400); await net(); assert.ok(Math.abs(await angle() - 121) < 2); await p.setViewportSize(COUCHE.viewport); await wait(300); await menu('#back'); await p.tap('[data-id=chat]'); await wait(300); assert.equal(await angle(), 0);
   });
 }];
 // Le grand fond d'un tableau est là d'avance : rien ne l'enlève, il ne compte pas comme un dessin, et le mode Libre s'en passe.
