@@ -5,14 +5,19 @@
     ['Blanc', '#ffffff'], ['Gris clair', '#cdd2da'], ['Gris', '#747b8a'], ['Peau', '#ffdcc2'], ['Chocolat', '#4a2b1b'], ['Ocre', '#c47a08'],
     ['Bordeaux', '#8e1538'], ['Rose pâle', '#ffc2da'], ['Lilas', '#c6acf0'], ['Bleu ciel', '#a3dcf8'], ['Bleu nuit', '#16225e'], ['Vert sapin', '#0d5238']];
 
-  // La couleur du i-ième trait d'un modèle.
+  // La couleur du i-ième élément d'un modèle.
   const trait = (model, i) => model.ink?.[i] ?? PALETTE[0][1];
 
-  // La couleur à mettre au point (x, y) du modèle, dans son repère 100×100 : la zone la plus en avant gagne.
+  // La couleur à mettre au point (x, y) du modèle, dans son repère 100×100 : la forme la plus en avant gagne.
   const paths = {}; let ctx;
   function zone(model, x, y) {
     ctx ??= document.createElement('canvas').getContext('2d');
-    return model.zones?.findLast(([d]) => ctx.isPointInPath(paths[d] ??= new Path2D(d), x, y))?.[1] ?? null;
+    return model.el?.findLast(e => e.f && ctx.isPointInPath(paths[e.d] ??= new Path2D(e.d), x, y))?.f ?? null;
+  }
+  // Une nuance plus foncée, pour ombrer ; une plus claire quand la couleur est déjà presque noire.
+  function ombre(c) {
+    const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), nuit = [43, 16, 74], clair = v[0] * .3 + v[1] * .59 + v[2] * .11 < 62;
+    return '#' + v.map((a, i) => Math.round(clair ? a + (255 - a) * .22 : a * .84 + nuit[i] * .08).toString(16).padStart(2, '0')).join('');
   }
 
   // Le trait passe-t-il sous ce point ? Sa demi-largeur suit les facteurs f, s'il en a. Rend la longueur tracée jusque-là (au dernier passage), ou -1.
@@ -29,17 +34,21 @@
     return vu;
   }
 
-  // La couleur de l'encre visible au point (x, y) de la page : les contours d'abord, puis le coloriage dessous.
-  // Dans chaque couche on remonte le temps : une gomme rencontrée avant un trait l'a effacé à cet endroit.
+  // La couleur d'un pas à cet endroit, ou null s'il n'y passe pas.
+  function teinte(s, x, y) {
+    const E = root.Engine || require('./engine.js'); for (const q of (s.h || []).toReversed()) { const c = !(q.z || []).some(e => touche(e, x, y) >= 0) && teinte(q, x, y); if (c) return c; }
+    const l = s.p ? touche(s, x, y) : -1; if (l >= 0) return s.t === 'arcenciel' ? E.arcenciel(s.c, l) : s.c;      // l'arc-en-ciel change en route
+    return s.r && E.contient(s.r, x, y, E.regle(s)) ? s.c : null;
+  }
+  // La couleur de l'encre visible au point (x, y) de la page : sur le calque le plus haut qui en a là, le dernier pas passé, si ce n'est pas une gomme.
+  // Un dessin ancien a deux couches : les contours d'abord, puis le coloriage dessous.
   function encre(drawing, x, y) {
-    const teinte = s => s.t === 'arcenciel' ? (root.Engine || require('./engine.js')).arcenciel(s.c, touche(s, x, y)) : s.c;      // l'arc-en-ciel change en route
-    const steps = drawing.visible().filter(s => touche(s, x, y) >= 0);
-    const line = steps.findLast(s => s.t === 'gomme' ? s.l : s.g !== undefined);
-    if (line && line.t !== 'gomme') return teinte(line);
-    const ink = steps.findLast(s => s.g === undefined);
-    return ink && ink.t !== 'gomme' ? teinte(ink) : null;
+    const vus = drawing.visible().map(s => [s, teinte(s, x, y)]).filter(a => a[1]), haut = f => { const a = vus.findLast(([s]) => f(s)); return a && a[0].t !== 'gomme' ? a[1] : null; };
+    if (drawing.ancien) return haut(s => s.t === 'gomme' ? s.l : s.g !== undefined) || haut(s => s.g === undefined);
+    for (const { id, vu } of drawing.calques.toReversed()) { const c = vu && haut(s => (s.k || 0) === id); if (c) return c; }
+    return null;
   }
 
-  const api = { PALETTE, trait, zone, encre };
+  const api = { PALETTE, trait, zone, ombre, encre };
   if (typeof module !== 'undefined') module.exports = api; else root.Couleurs = api;
 })(this);

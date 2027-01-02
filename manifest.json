@@ -1,5 +1,5 @@
 {
-  "name": "Calque", "short_name": "Calque", "lang": "fr", "start_url": "./", "scope": "./", "display": "standalone",
+  "name": "Calque", "short_name": "Calque", "lang": "fr", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "landscape",
   "background_color": "#ff9ab8", "theme_color": "#ff9ab8",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },

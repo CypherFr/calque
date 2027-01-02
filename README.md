@@ -1,8 +1,16 @@
 # Calque
 
-Un jeu de dessin pour iPhone et iPad, en solo et sans pub. On choisit un modèle, on repasse dessus trait par trait, chaque trait est noté, puis on colorie. La couleur se choisit toute seule, ou dans la trousse.
+Un jeu de dessin pour iPhone et iPad, en solo et sans pub. On choisit un des 36 modèles, du cœur tout simple au tableau Expert de 60 formes, ou on en tire un de sa propre image, et on suit le contour de chaque forme : dès qu'il est fermé, elle se remplit, et la suivante se pose par-dessus. À la fin, des étoiles, puis on ajoute ses ombres et ses détails. La page blanche et le mode Libre laissent dessiner sans modèle.
 
-**Les gestes :** deux doigts pour zoomer et déplacer, un toucher à deux doigts pour annuler, à trois doigts pour rétablir. À l'horizontale, tout l'écran devient la feuille.
+Le jeu se joue **à l'horizontale**. Les outils sont dans la colonne de gauche : menu, couleur, épaisseur, pinceaux, gomme, pot de peinture, calques.
+
+- **Couleur :** elle se choisit toute seule (Auto), dans la palette, ou avec la pipette.
+- **Pot de peinture :** un toucher remplit la zone sous le doigt, jusqu'aux traits. Un petit trou dans le trait ne le fait pas déborder.
+- **Calques :** jusqu'à cinq, pour dessiner au-dessus ou au-dessous sans abîmer le reste. La gomme n'agit que sur le calque choisi. Un calque supprimé revient avec Annuler.
+- **Gestes :** deux doigts pour zoomer et déplacer, un toucher à deux doigts pour annuler, à trois doigts pour rétablir.
+- **Mes dessins :** sur l'accueil, pour revoir, continuer, enregistrer ou supprimer ses dessins.
+- **Importer une image :** une photo ou une capture d'écran devient un modèle en formes, sans quitter l'appareil. « Supprimer ce modèle » est dans le menu de l'écran de dessin.
+- **Sons :** ils se coupent dans le menu.
 
 **Installer sur iPhone :** ouvrir https://cypherfr.github.io/calque/ dans Safari, toucher Partager, puis « Sur l'écran d'accueil ».
 
@@ -12,15 +20,20 @@ Les dessins restent sur l'appareil : rien n'est envoyé.
 
 HTML, CSS et JavaScript, sans dépendance ni compilation.
 
-- `engine.js` : traits, douze pinceaux, tracé en direct, annulation, notation
-- `models.js` : les 20 modèles, leurs couleurs et leurs zones
+- `engine.js` : pas et calques d'un dessin, douze pinceaux, tracé en direct, annulation, suivi du modèle et notation
+- `models.js` : les 36 modèles, en formes pleines empilées
 - `couleurs.js` : la palette et la couleur automatique
+- `pot.js` : la zone que remplit le pot de peinture
 - `view.js` : zoom et déplacement à deux doigts, touchers brefs, priorité au stylet
-- `hud.js` : menus, réglettes et trousse, à la verticale comme à l'horizontale
+- `hud.js` : colonne d'outils, panneaux, réglettes et crayons
 - `loupe.js` : le disque qui montre ce que le doigt cache
-- `app.js` : relie le tout ; accueil, mode guidé, sauvegarde, export
+- `sons.js`, `fete.js`, `galerie.js`, `recompenses.css` : bruits de crayon et mélodies, éclats et confettis, « Mes dessins »
+- `accueil.js`, `accueil.css` : l'accueil, ses catégories et la carte « Continuer »
+- `importer.js`, `importer.css` : une image en formes à suivre, calculée dans un Worker
+- `app.js` : relie le tout ; mode guidé, sauvegarde, export
+- `sw.js` : le jeu hors ligne ; il liste tous les fichiers de la page
 - Conception et contrats entre fichiers : `docs/`
-- Tests : `node --test tests/*.test.js`, et `node tests/e2e.js [dossier de captures] [parcours…]` (demande Playwright ; les parcours tournent en parallèle, environ une minute et demie)
+- Tests : `node --test tests/*.test.js`, et `node tests/e2e.js [dossier de captures] [parcours…]` (demande Playwright ; les parcours tournent en parallèle, deux à trois minutes)
 - À chaque mise en ligne, changer `VERSION` dans `sw.js` pour que les appareils reçoivent la nouvelle version.
 
 Police Playwrite France Moderne, licence OFL (`playwrite-OFL.txt`).

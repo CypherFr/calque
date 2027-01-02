@@ -1,4 +1,5 @@
-// Les menus, les réglettes et la trousse. Ne connaît ni le dessin ni les gestes : tout passe par set() et les rappels.
+// La colonne d'outils, ses panneaux, la ligne du haut et les crayons. Ne connaît ni le dessin ni les gestes : tout passe par set() et les rappels.
+// Le jeu se joue à l'horizontale : la largeur abonde, la hauteur manque. Rien n'est posé au-dessus ni au-dessous du modèle tant qu'on le suit.
 (function (root) {
   const $ = id => document.getElementById(id);
   const GHOST = ['Modèle visible', 'Modèle estompé', 'Modèle masqué'];
@@ -30,33 +31,35 @@
   // Un crayon de la trousse ; le halo blanc le détache de n'importe quel dessin.
   const pencil = (fill, tag = '', tip = fill) => `<svg viewBox="0 0 30 130" aria-hidden="true"><path class="halo" d="M3 140V30L15 3 27 30V140z"/><path class="halo felt" d="M3 140V26Q3 21 10 21V9Q10 4 15 3 20 4 20 9V21Q27 21 27 26V140z"/><path class="wood" d="M3 30L15 3 27 30z"/><path class="tip" fill="${tip}" d="M11 12L15 3 19 12z"/><path class="felt" fill="${tip}" d="M10 22V9Q10 4 15 3 20 4 20 9V22z"/><path class="body" fill="${fill}" d="M3 140V30Q7 25 11 30 15 25 19 30 23 25 27 30V140z"/><path class="felt body" fill="${fill}" d="M3 32V26Q3 21 8 21H22Q27 21 27 26V32z"/>${tag && `<g class="tag"><rect x="${15 - tag.length * 4 - 4}" y="28" width="${tag.length * 8 + 8}" height="16" rx="4"/><text x="15" y="40.5">${tag}</text></g>`}</svg>`;
 
+  const OEIL = on => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12c2.5-4.3 5.7-6.5 9.5-6.5s7 2.2 9.5 6.5c-2.5 4.3-5.7 6.5-9.5 6.5s-7-2.2-9.5-6.5z"/>${on ? '<path class="f" d="M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6"/>' : '<path d="M4 20L20 4"/>'}</svg>`;
+  const PIPETTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 7.5l4 4M14 9l-8.5 8.5L4 21l3.5-1.5L16 11M14.5 5.5l4 4 1.7-1.7a2.8 2.8 0 0 0-4-4zM11 6l7 7"/></svg>';
+
   function create(h) {
+    // guide : un modèle est en cours. Les crayons et Terminer sont alors rangés.
     const s = { tool: 'pinceau', brush: Engine.BRUSHES[0].id, size: .5, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, autoColor: Couleurs.PALETTE[0][1],
-      recent: [], hasModel: false, free: false, whole: false, ghost: 0, keepLines: true, canUndo: false, canRedo: false, canClear: false,
-      status: '', bref: '', progress: null, count: '', loupe: true, lissage: .6, zoom: 1, atHome: true, drawing: false, scale: 0 };
+      recent: [], hasModel: false, free: false, whole: false, guide: false, ghost: 0, keepLines: true, canUndo: false, canRedo: false, canClear: false,
+      status: '', bref: '', progress: null, count: '', loupe: true, lissage: .6, aide: true, sons: true, ancien: false, reel: 1, zoom: 1, atHome: true, drawing: false, scale: 0,
+      calques: [{ id: 0, vu: true }], actif: 0 };
     const draw = $('draw'), stage = $('stage'), names = new Map(Couleurs.PALETTE.map(([n, c]) => [c, n]));
-    const wide = matchMedia('(orientation:landscape)'), roomy = matchMedia('(min-width:700px)');
     const tint = () => s.auto ? s.autoColor : s.color;
     const change = p => { set(p); h.change?.(p); };
     const press = (b, on) => { if (b.getAttribute('aria-pressed') !== String(!!on)) b.setAttribute('aria-pressed', !!on); };
 
-    /* ---------- Trousse ---------- */
+    /* ---------- Les crayons, en bas ---------- */
     $('tray').innerHTML = `<button id="auto" aria-label="Couleur automatique">${pencil('var(--auto)', 'Auto')}</button><div id="pencils">${
-      Couleurs.PALETTE.map(([n, c]) => `<button data-c="${c}" aria-label="${n}">${pencil(c)}</button>`).join('')
-    }</div><button id="all" aria-label="Toutes les couleurs" aria-haspopup="true" aria-expanded="false" aria-controls="colors">${pencil('url(#rainbow)', '+', 'var(--own)')}</button>
-    <svg width="0" height="0" aria-hidden="true"><linearGradient id="rainbow" x1="0" x2="1" y1="0" y2="0">${['#e2302b', '#ffc914', '#1c8a4c', '#1d43d8'].map((c, i) => `<stop offset="${i / 4}" stop-color="${c}"/><stop offset="${(i + 1) / 4}" stop-color="${c}"/>`).join('')}</linearGradient></svg>`;
-    const pencils = $('pencils'), choose = c => change({ tool: 'pinceau', color: c, auto: false });
-    $('auto').onclick = () => change({ tool: 'pinceau', auto: true });
+      Couleurs.PALETTE.map(([n, c]) => `<button data-c="${c}" aria-label="${n}">${pencil(c)}</button>`).join('')}</div>`;
+    const pencils = $('pencils'), choose = c => change({ tool: s.tool === 'pot' ? 'pot' : 'pinceau', color: c, auto: false }), enAuto = () => change({ tool: s.tool === 'pot' ? 'pot' : 'pinceau', auto: true });
+    $('auto').onclick = enAuto;
     pencils.onclick = e => { const b = e.target.closest('button'); if (b) choose(b.dataset.c); };
     pencils.addEventListener('wheel', e => { if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) pencils.scrollLeft += e.deltaY; }, { passive: true });
 
     /* ---------- Réglettes : tout le rail répond au pouce, l'aperçu est à la taille réelle ---------- */
-    function slider(id, name, min, key) {
-      const el = document.createElement('div'); el.id = id; el.className = 'slide';
-      el.innerHTML = `<span class="track"></span><i></i><input type="range" aria-label="${name}" min="${min}" max="100">`;
+    function slider(id, name, min, key, debout) {
+      const el = document.createElement('div'); el.id = id; el.className = 'slide' + (debout ? ' debout' : '');
+      el.innerHTML = `<span class="track"></span><i></i><input type="range" aria-label="${name}" min="${min}" max="100"${debout ? ' aria-orientation="vertical"' : ''}>`;
       const input = el.querySelector('input'), put = v => change({ [key]: Math.round(clamp(v, min / 100, 1) * 100) / 100 });
       let held = null;
-      const follow = e => { const r = el.getBoundingClientRect(), m = 22; put(min / 100 + (1 - min / 100) * (e.clientX - r.left - m) / (r.width - 2 * m)); preview(el); };
+      const follow = e => { const r = el.getBoundingClientRect(), m = debout ? 16 : 22; put(min / 100 + (1 - min / 100) * (debout ? (r.bottom - m - e.clientY) / (r.height - 2 * m) : (e.clientX - r.left - m) / (r.width - 2 * m))); preview(el); };
       el.addEventListener('pointerdown', e => { if (held !== null || e.button > 0) return; e.preventDefault(); held = e.pointerId; try { el.setPointerCapture(held); } catch {} follow(e); });
       el.addEventListener('pointermove', e => { if (e.pointerId === held) follow(e); });
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, e => { if (e.pointerId === held) { held = null; $('preview').hidden = true; } });
@@ -74,22 +77,24 @@
       g.fillStyle = '#ffdbe5'; g.fillRect(0, 0, 190, h); g.beginPath(); g.arc(95, h / 2, d * e / 2, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#4a0a24'; g.stroke();
       if (e < 1) { g.fillStyle = '#4a0a24'; g.font = '700 20px ui-rounded,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.round(s.size * 100) + ' %', 95, h / 2); }
     }
-    const thick = slider('thick', 'Épaisseur', 0, 'size'), opac = slider('opac', 'Opacité', 10, 'opacity'), liss = slider('liss', 'Lissage du trait', 0, 'lissage');
-    document.querySelector('#modelMenu .reglage').append(liss);
+    const thick = slider('thick', 'Épaisseur', 0, 'size', true), opac = slider('opac', 'Opacité', 10, 'opacity'), liss = slider('liss', 'Lissage du trait', 0, 'lissage');
+    $('colorBtn').after(thick); document.querySelector('#menu .reglage').append(liss);
+    $('brushes').append(Object.assign(document.createElement('div'), { className: 'reglage', innerHTML: '<span aria-hidden="true">Opacité</span>' })); $('brushes').lastChild.append(opac);
     const scale = () => s.scale || Math.min(stage.clientWidth, stage.clientHeight) / 1000 * s.zoom;
     function preview(el) {
       if (el === liss) return;
-      const box = $('preview'), k = scale(), rub = s.tool === 'gomme', w = width(rub ? 'gomme' : s.brush, s.size), H = clamp(w * k + 34, 62, 170);
+      const box = $('preview'), k = scale(), rub = s.tool === 'gomme', w = width(rub ? 'gomme' : s.brush, s.size) * (rub ? 1 : s.reel), H = clamp(w * k + 34, 62, 170);
       box.hidden = false;
       if (rub) rond(box.firstChild, w * k); else wave(box.firstChild, 190, H, k, { t: s.brush, c: tint(), w, o: s.opacity }, (g, r) => {
         g.setTransform(r, 0, 0, r, 0, 0);
         if (s.opacity < 1 || pale(tint())) { g.fillStyle = '#c3c7cf'; for (let x = 12; x < 180; x += 22) g.fillRect(x, 0, 7, H); }   // ce qu'on voit au travers
       });
-      const r = el.getBoundingClientRect(), d = draw.getBoundingClientRect(), x = r.left + 22 + (r.width - 44) * +el.style.getPropertyValue('--v');
-      box.style.left = clamp(x - 99, 8, d.width - 212) + 'px'; box.style.top = Math.max(8, r.top - H - 26) + 'px';
+      const r = el.getBoundingClientRect(), v = +el.style.getPropertyValue('--v'), haut = box.offsetHeight;
+      if (el === thick) { box.style.left = r.right + 12 + 'px'; box.style.top = clamp(r.bottom - 16 - (r.height - 32) * v - haut / 2, 8, innerHeight - haut - 8) + 'px'; }
+      else { box.style.left = clamp(r.left + 22 + (r.width - 44) * v - 99, 8, innerWidth - 212) + 'px'; box.style.top = Math.max(8, r.top - haut - 8) + 'px'; }
     }
 
-    /* ---------- Menus ---------- */
+    /* ---------- Panneaux, à droite de la colonne ---------- */
     let open = null;                                                   // { menu, btn }
     function closeMenus() {
       if (!open) return;
@@ -101,30 +106,29 @@
       if (open?.menu === menu) return closeMenus();
       closeMenus(); open = { menu, btn };
       menu.classList.add('open'); btn.setAttribute('aria-expanded', true); $('scrim').hidden = false;
-      if (menu.id === 'brushes') samples(); else if (menu.id === 'colors') swatches();
-      // Sous le bouton s'il est en haut, au-dessus de la trousse sinon ; toujours dans la zone sûre.
-      const pad = getComputedStyle($('top')), L = parseFloat(pad.paddingLeft), R = parseFloat(pad.paddingRight), b = btn.getBoundingClientRect(), H = innerHeight;
-      const below = b.top < H / 2, edge = below ? $('top').getBoundingClientRect().bottom : $('kit').getBoundingClientRect().top;
-      menu.style.maxHeight = (below ? H - edge : edge) - 12 + 'px';
-      menu.style[below ? 'top' : 'bottom'] = (below ? edge : H - edge + 4) + 'px';
-      menu.style.left = clamp(b.left, L, Math.max(L, innerWidth - R - menu.offsetWidth)) + 'px';
+      if (menu.id === 'brushes') samples(); else if (menu.id === 'colors') swatches(); else if (menu.id === 'layers') calques(true);
+      const c = $('outils').getBoundingClientRect(), b = btn.getBoundingClientRect(), R = parseFloat(getComputedStyle($('top')).right) || 8;
+      // À côté de la colonne ; sous le bouton s'il est dans la ligne du haut, faute de hauteur.
+      const haut = !$('outils').contains(btn), left = haut ? clamp(b.right - menu.offsetWidth, c.right + 8, innerWidth) : c.right + 8, y = haut ? b.bottom + 6 : b.top - 8;
+      menu.style.left = left + 'px'; menu.style.maxWidth = innerWidth - R - left + 'px'; menu.style.maxHeight = innerHeight - 12 - (haut ? y - 6 : 0) + 'px';
+      menu.style.top = clamp(y, 6, Math.max(6, innerHeight - 6 - menu.offsetHeight)) + 'px';
       if (keyboard) (menu.querySelector('[aria-pressed=true]') || menu.querySelector('button')).focus();
     }
     const opener = (btn, menu, avant) => btn.addEventListener('click', e => { if (!avant?.()) toggle(menu, btn, e.detail === 0); });
-    // Depuis la gomme ou la pipette, le premier toucher rend le pinceau ; le menu ne s'ouvre que s'il est déjà en main.
-    opener($('brushBtn'), $('brushes'), () => s.tool !== 'pinceau' && (change({ tool: 'pinceau' }), true));
-    opener($('all'), $('colors')); opener($('modelMenuBtn'), $('modelMenu'));
+    // Depuis la gomme, le pot ou la pipette, le premier toucher rend le pinceau ; le panneau ne s'ouvre que s'il est déjà en main.
+    opener($('brushBtn'), $('brushes'), () => s.tool !== 'pinceau' && (change({ tool: 'pinceau' }), closeMenus(), true));
+    opener($('menuBtn'), $('menu')); opener($('colorBtn'), $('colors')); opener($('layersBtn'), $('layers'));
     $('scrim').addEventListener('pointerdown', e => { e.preventDefault(); closeMenus(); });
     for (const t of ['touchstart', 'touchmove']) $('scrim').addEventListener(t, e => e.preventDefault(), { passive: false });
-    // Toucher un autre bouton ferme le menu et agit du même coup.
+    // Toucher un autre bouton ferme le panneau et agit du même coup.
     draw.addEventListener('pointerdown', e => { if (open && !open.menu.contains(e.target) && !open.btn.contains(e.target) && !stage.contains(e.target)) closeMenus(); }, true);
     draw.addEventListener('keydown', e => {
       if (e.key === 'Escape' && open) { e.preventDefault(); return closeMenus(); }
-      const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 }[e.key], g = e.target.closest?.('#pencils,.grid,#tool,#history');
+      const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 1, ArrowUp: -1 }[e.key], g = e.target.closest?.('#pencils,.grid,#outils,#history');
       if (!d || !g || e.target.tagName !== 'BUTTON') return;
       const l = [...g.querySelectorAll('button:not(:disabled)')], i = l.indexOf(e.target);
       let to = l[(i + d + l.length) % l.length];
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') to = l.filter(b => b.offsetLeft === e.target.offsetLeft && (b.offsetTop - e.target.offsetTop) * d > 0).sort((a, b) => (a.offsetTop - b.offsetTop) * d)[0];
+      if (g.id !== 'outils' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) to = l.filter(b => b.offsetLeft === e.target.offsetLeft && (b.offsetTop - e.target.offsetTop) * d > 0).sort((a, b) => (a.offsetTop - b.offsetTop) * d)[0];
       if (to) { e.preventDefault(); to.focus(); }
     });
 
@@ -142,87 +146,91 @@
 
     function swatches() {
       const dot = (c, n) => `<button data-c="${c}" aria-label="${n}" style="--c:${c}"></button>`;
-      $('colors').innerHTML = `<div class="row2">${s.recent.length ? `<div class="grid" role="group" aria-label="Couleurs récentes">${s.recent.slice(0, 6).map(c => dot(c, (names.get(c) || 'Couleur ' + c) + ', récente')).join('')}</div>` : ''}<label id="own">Autre couleur<input type="color" value="${s.color}"></label></div><div class="grid all">${Couleurs.PALETTE.map(([n, c]) => dot(c, n)).join('')}</div>`;
+      $('colors').innerHTML = `<div class="row2"><button data-fait="auto" aria-pressed="${s.auto}"><i class="pastille"></i>Auto</button><button data-tool="pipette" aria-pressed="${s.tool === 'pipette'}">${PIPETTE}Pipette</button><label id="own"><input type="color" value="${s.color}" aria-label="Autre couleur">Autre</label></div>
+        ${s.recent.length ? `<div class="grid recentes" role="group" aria-label="Couleurs récentes">${s.recent.slice(0, 6).map(c => dot(c, (names.get(c) || 'Couleur ' + c) + ', récente')).join('')}</div>` : ''}<div class="grid all">${Couleurs.PALETTE.map(([n, c]) => dot(c, n)).join('')}</div>`;
       for (const g of $('colors').querySelectorAll('.grid')) roving(g, b => !s.auto && b.dataset.c === s.color);
     }
-    $('colors').onclick = e => { const b = e.target.closest('button'); if (b) { choose(b.dataset.c); closeMenus(); } };
+    $('colors').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.c) choose(b.dataset.c); else if (b.dataset.fait) enAuto(); else change({ tool: s.tool === 'pipette' ? 'pinceau' : 'pipette' });
+      closeMenus();
+    };
     $('colors').addEventListener('input', e => choose(e.target.value));
     $('colors').addEventListener('change', e => { choose(e.target.value); closeMenus(); });
 
+    /* ---------- Calques : le plus haut est en haut de la liste ---------- */
+    const MAX = 5, nom = id => id || !s.hasModel ? `Calque ${id + 1}` : 'Modèle';
+    let vus = '';
+    function calques(tout) {
+      const etat = JSON.stringify([s.calques, s.actif, s.hasModel]); if (!tout && vus === etat) return; vus = etat;
+      const i = s.calques.findIndex(c => c.id === s.actif), n = s.calques.length, geste = (f, t, d, off) => `<button data-fait="${f}"${off ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</button>`;
+      $('layers').innerHTML = `<div class="gestes">${geste('ajoute', 'Ajouter', 'M12 5v14M5 12h14', n >= MAX)}${geste('monte', 'Monter', 'M12 19V5M6 11l6-6 6 6', i === n - 1)}${geste('descend', 'Descendre', 'M12 5v14M6 13l6 6 6-6', !i)}${geste('ote', 'Supprimer', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', n < 2 || (s.hasModel && !s.actif))}</div>${
+        s.calques.toReversed().map(({ id, vu }) => `<div class="rang${vu ? '' : ' cache'}"><button data-k="${id}" aria-pressed="${id === s.actif}"><canvas width="132" height="88" aria-hidden="true"></canvas>${nom(id)}</button><button data-oeil="${id}" role="switch" aria-checked="${vu}" aria-label="Voir ${nom(id)}">${OEIL(vu)}</button></div>`).join('')}`;
+      for (const b of $('layers').querySelectorAll('[data-k]')) h.vignette?.(b.firstChild, +b.dataset.k);
+    }
+    $('layers').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return; const { fait, k, oeil } = b.dataset;
+      if (k !== undefined) h.calque('choisit', +k); else if (oeil !== undefined) h.calque('montre', +oeil); else h.calque(fait, s.actif);
+      calques(true); const neuf = $('layers').querySelector(k !== undefined ? `[data-k="${k}"]` : oeil !== undefined ? `[data-oeil="${oeil}"]` : `[data-fait=${fait}]`); if (e.detail === 0) neuf?.focus();
+    };
+
     /* ---------- Boutons simples ---------- */
-    $('tool').querySelector('[data-tool=gomme]').onclick = () => change({ tool: s.tool === 'gomme' ? 'pinceau' : 'gomme' });       // retoucher rend le pinceau
-    $('tool').querySelector('[data-tool=pipette]').onclick = () => change({ tool: s.tool === 'pipette' ? 'pinceau' : 'pipette' });
+    for (const t of ['gomme', 'pot']) $('outils').querySelector(`[data-tool=${t}]`).onclick = () => change({ tool: s.tool === t ? 'pinceau' : t });       // retoucher rend le pinceau
     $('guided').onclick = () => { change({ free: false }); closeMenus(); };
     $('free').onclick = () => { change({ free: true }); closeMenus(); };
     $('ghost').onclick = () => change({ ghost: (s.ghost + 1) % 3 });
-    $('keepLines').onclick = () => change({ keepLines: !s.keepLines });
-    $('loupeBtn').onclick = () => change({ loupe: !s.loupe });
-    for (const a of ['undo', 'redo', 'clear', 'finish', 'back', 'resetView']) $(a).onclick = () => h[a]?.();
-
-    /* ---------- Vertical ou horizontal : les mêmes éléments, rangés autrement ---------- */
-    function place() {
-      closeMenus(); $('preview').hidden = true;
-      const land = wide.matches;
-      draw.classList.toggle('wide', land);
-      if (land) { $('history').after($('tool'), $('modelMenuBtn'), $('status')); $('modelMenu').prepend($('mode'), $('ghost')); $('tray').after($('size')); $('size').append(opac, thick); $('kit').prepend($('keepLines')); }
-      else {
-        $('tools').append($('tool'), $('size')); $('clear').before($('modelMenuBtn')); $('strip').append($('status'), $('ghost'), $('mode'), $('keepLines')); $('size').append(thick);
-        if (roomy.matches) $('size').append(opac); else $('brushes').append(opac);
-      }
-      render();
-    }
-    wide.addEventListener('change', place); roomy.addEventListener('change', place);
-    addEventListener('resize', closeMenus);
+    for (const [id, cle] of [['keepLines', 'keepLines'], ['aideBtn', 'aide'], ['loupeBtn', 'loupe'], ['sonsBtn', 'sons']]) $(id).onclick = () => change({ [cle]: !s[cle] });
+    for (const a of ['undo', 'redo', 'clear', 'oublie', 'finish', 'back', 'resetView']) $(a).onclick = () => { closeMenus(); h[a]?.(); };
+    // Quand la hauteur manque, les calques passent dans la ligne du haut, pour que la réglette garde une vraie course.
+    const bas = matchMedia('(max-height:372px)'), range = () => { closeMenus(); if (bas.matches) $('resetView').before($('layersBtn')); else $('outils').append($('layersBtn')); };
+    bas.addEventListener('change', range); addEventListener('resize', closeMenus);
 
     /* ---------- Affichage ---------- */
-    const menuName = () => wide.matches && s.hasModel && !s.whole ? 'Modèle' : 'Options';
     let shown = '', seen = '';
     function render() {
-      const land = wide.matches, c = tint(), rub = s.tool === 'gomme', guiding = s.hasModel && !s.free && !s.whole, freeModel = s.hasModel && s.free && !s.whole;
-      for (const b of $('tool').children) press(b, b.dataset.tool === s.tool);
-      draw.dataset.outil = s.tool; draw.classList.toggle('felt', FELT.includes(s.brush)); draw.classList.toggle('busy', s.drawing);
-      draw.style.setProperty('--auto', s.autoColor); draw.style.setProperty('--tint', c); draw.style.setProperty('--own', names.has(s.color) ? '#4a0a24' : s.color);
+      const c = tint(), rub = s.tool === 'gomme', freeModel = s.hasModel && s.free && !s.whole && !s.ancien;
+      for (const b of $('outils').querySelectorAll('[data-tool]')) press(b, b.dataset.tool === s.tool);
+      draw.dataset.outil = s.tool; draw.classList.toggle('felt', FELT.includes(s.brush)); draw.classList.toggle('busy', s.drawing); draw.classList.toggle('guide', s.guide);
+      draw.style.setProperty('--auto', s.autoColor); draw.style.setProperty('--tint', c);
       thick.show(s.size); opac.show(s.opacity); liss.show(s.lissage);
       for (const [id, on] of [['undo', s.canUndo], ['redo', s.canRedo], ['clear', s.canClear]]) $(id).disabled = !on;
       // Couleurs : une seule est levée, aucune avec la gomme.
-      press($('auto'), !rub && s.auto); press($('all'), !rub && !s.auto && !names.has(s.color));
-      roving(pencils, b => !rub && !s.auto && b.dataset.c === s.color);
-      if (!s.auto && seen !== s.color) {
+      $('colorBtn').classList.toggle('en-auto', s.auto); $('colorBtn').setAttribute('aria-label', `Couleur, ${s.auto ? 'automatique' : names.get(s.color) || s.color}`);
+      $('tray').hidden = s.guide; press($('auto'), !rub && s.auto); roving(pencils, b => !rub && !s.auto && b.dataset.c === s.color);
+      if (!s.auto && !s.guide && seen !== s.color) {
         seen = s.color; const b = pencils.querySelector('[aria-pressed=true]');
         if (b) { const x = b.offsetLeft - pencils.offsetLeft; pencils.scrollLeft = clamp(pencils.scrollLeft, x + b.offsetWidth - pencils.clientWidth + 12, x - 12); }
       }
-      // État et modèle
-      $('strip').hidden = !s.hasModel; const menu = menuName(), mb = $('modelMenuBtn');
-      mb.classList.toggle('of-model', menu === 'Modèle'); mb.querySelector('.txt').textContent = menu; mb.setAttribute('aria-label', menu);
-      $('loupeBtn').setAttribute('aria-checked', s.loupe);
+      // Terminer est à portée dès que le modèle n'est plus à suivre ; sinon, il attend dans le menu.
+      const ici = s.guide ? $('menu').firstElementChild : $('top'); if ($('finish').parentNode !== ici) s.guide ? $('clear').before($('finish')) : ici.append($('finish'));
+      for (const [id, on] of [['loupeBtn', s.loupe], ['aideBtn', s.aide], ['sonsBtn', s.sons], ['keepLines', s.keepLines]]) $(id).setAttribute('aria-checked', on);
+      $('aideBtn').hidden = !s.hasModel || s.whole || s.ancien; $('mode').hidden = !s.hasModel || s.whole || s.ancien; $('keepLines').hidden = !(rub && s.ancien);
       $('status').hidden = !s.status || !s.hasModel || freeModel; $('statusText').textContent = s.status; $('statusBref').textContent = s.bref;
       const steps = s.progress !== null && s.progress !== undefined;
       $('bar').hidden = $('count').hidden = !steps; $('count').textContent = s.count; $('status').classList.toggle('steps', steps); $('bar').firstChild.style.width = (s.progress || 0) * 100 + '%';
-      $('ghost').hidden = !freeModel; $('ghost').textContent = GHOST[s.ghost]; $('mode').hidden = s.whole || !s.hasModel;
-      press($('guided'), !s.free); press($('free'), s.free);
-      $('keepLines').hidden = !(rub && s.whole); $('keepLines').setAttribute('aria-checked', s.keepLines);
+      $('oublie').hidden = !s.importe; $('ghost').hidden = !freeModel; $('ghost').lastChild.textContent = GHOST[s.ghost]; press($('guided'), !s.free); press($('free'), s.free);
+      $('layersBtn').hidden = s.ancien; $('layersBtn').lastChild.textContent = s.calques.length > 1 ? s.calques.findIndex(c => c.id === s.actif) + 1 : ''; $('layersBtn').setAttribute('aria-label', s.calques.length > 1 ? `Calques, ${nom(s.actif)}` : 'Calques');
+      if (open?.menu.id === 'layers') calques();
       const pct = Math.round(s.zoom * 100) + ' %';
       $('resetView').hidden = s.atHome; $('resetView').lastChild.textContent = pct; $('resetView').setAttribute('aria-label', `Zoom ${pct}, recentrer la feuille`);
       // L'échantillon n'est retracé que s'il change.
       const name = brushOf(s.brush).name, key = [s.brush, c].join();
       if (shown !== key) {
         shown = key; const cv = $('brushBtn').firstChild;
-        cv.classList.toggle('dim', pale(c)); wave(cv, 50, 30, .3, { t: s.brush, c, w: clamp(brushOf(s.brush).size, 14, 34) });
+        cv.classList.toggle('dim', pale(c)); wave(cv, 36, 30, .26, { t: s.brush, c, w: clamp(brushOf(s.brush).size, 14, 34) });
         $('brushBtn').setAttribute('aria-label', `Pinceaux, ${name}`);
       }
     }
     function set(p) { Object.assign(s, p); render(); }
 
-    // Ce que le HUD recouvre de la feuille ; rien à la verticale.
+    // Ce que le HUD recouvre : la colonne à gauche ; en haut, la barre de progression ou le mot de la fin, mais pas les boutons des coins ; en bas, les crayons.
     function insets() {
-      if (!wide.matches) return { top: 0, right: 0, bottom: 0, left: 0 };
-      const r = stage.getBoundingClientRect(), pad = getComputedStyle($('top'));
-      return { top: Math.max(0, $('top').getBoundingClientRect().bottom - r.top, $('status').classList.contains('steps') ? $('status').getBoundingClientRect().bottom - r.top : 0), right: parseFloat(pad.paddingRight) || 0,
-        bottom: Math.max(0, r.bottom - $('kit').getBoundingClientRect().top), left: parseFloat(pad.paddingLeft) || 0 };
+      const r = stage.getBoundingClientRect(), b = e => e.getBoundingClientRect(), st = $('status');
+      return { top: st.hidden ? 12 : (st.classList.contains('steps') ? b(st) : b($('top'))).bottom - r.top + 2, left: b($('outils')).right - r.left + 8, right: parseFloat(getComputedStyle($('top')).right) || 8, bottom: s.guide ? 6 : r.bottom - b($('tray')).top + 4 };
     }
 
-    place();
-    return { set, insets, closeMenus, get menuOpen() { return !!open; }, get menuName() { return menuName(); } };
+    range(); render();
+    return { set, insets, closeMenus, get menuOpen() { return !!open; } };
   }
 
   const api = { create, width, sizeOf };

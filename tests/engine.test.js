@@ -45,7 +45,7 @@ test('fit garde les proportions et centre', () => {
   assert.deepEqual(fit(1000, 2000, 400, 400), { w: 200, h: 400, scale: 0.2 });
 });
 
-const { couverture, suit, FAIT, stars, resample } = require('../engine.js');
+const { couverture, contour, aimant, suit, FAIT, stars, resample, box } = require('../engine.js');
 const G1 = p => ({ p, u: 1 }), score = (u, g) => couverture([resample(u, 256)], G1(g)).n, part = (u, g) => couverture([u], G1(g)).part;
 const line = (x0, y0, x1, y1, n = 30, j = 0) => Array.from({ length: n }, (_, i) => [x0 + (x1 - x0) * i / (n - 1), y0 + (y1 - y0) * i / (n - 1) + (i % 2 ? j : -j)]).flat();
 const ring = (r, a0 = 0, n = 60) => Array.from({ length: n + 1 }, (_, i) => [50 + r * Math.cos(a0 + i / n * 2 * Math.PI), 50 + r * Math.sin(a0 + i / n * 2 * Math.PI)]).flat();
@@ -180,9 +180,9 @@ test('arc-en-ciel : part de la couleur choisie et fait un tour en 700 unités', 
 
 test('un trait du modèle se fait en plusieurs morceaux, et rien n’est jamais retiré', () => {
   const guide = line(0, 50, 100, 50), d = new Drawing(100, 100); d.guides = () => [G1(guide)];
-  const L = (a, b, y = 50) => ({ t: 'stylo', c: '#000', w: 3, p: line(a, y, b, y), g: 0 });
+  const L = (a, b, y = 50) => ({ t: 'stylo', c: '#000', w: 3, p: line(a, y, b, y), g: 0, v: 2 });
   assert.deepEqual([d.suivi(0).part, d.suivi(0).ou], [0, [0, 50]]);
-  d.add(L(0, 40)); let s = d.suivi(0); assert.ok(s.part > .35 && s.part < .55, s.part); assert.ok(s.ou[0] > 40 && s.ou[0] < 50); assert.equal(d.next(1), 0);
+  d.add(L(0, 40)); let s = d.suivi(0); assert.ok(s.part > .35 && s.part < .55, s.part); assert.ok(s.ou[0] > 40 && s.ou[0] < 50); assert.equal(s.reste.length, 1); assert.ok(Math.abs(s.reste[0][0] - 42) < 3 && s.reste[0][1] === 100, s.reste); assert.equal(d.next(1), 0);
   d.add(L(45, 100)); s = d.suivi(0); assert.ok(s.part >= FAIT); assert.ok(s.n > 90, s.n);
   Object.assign(d.steps[1], { n: s.n, m: 1 }); d.steps = d.steps.slice(); assert.equal(d.next(1), -1); assert.equal(d.average, s.n);
   d.add({ t: 'gomme', c: '#000', w: 10, p: line(60, 50, 100, 50), l: 1 }); assert.equal(d.next(1), 0); assert.ok(d.suivi(0).ou[0] > 50);      // seul le bout gommé est à refaire
@@ -190,4 +190,107 @@ test('un trait du modèle se fait en plusieurs morceaux, et rien n’est jamais 
 });
 test('suit : un trait ailleurs est un dessin à part', () => {
   const g = G1(line(0, 50, 100, 50)); assert.equal(suit(line(20, 52, 60, 52), g), true); assert.equal(suit(line(20, 80, 60, 80), g), false); assert.equal(suit(line(50, 50, 50, 90), g), false);
+});
+
+/* ---------- Version 4 : des formes qui se remplissent ---------- */
+const { readFileSync } = require('node:fs'), V3 = JSON.parse(readFileSync(require('node:path').join(__dirname, 'dessins-v3.json'), 'utf8'));
+const trait = (p, more) => ({ t: 'stylo', c: '#e2302b', w: 1.6, p, ...more });
+// Un dessin dont le modèle est fait de ces formes ; arc : un morceau du rond, de a à b (en tours), décalé de e.
+const modele = (...formes) => { const d = new Drawing(100, 100), g = formes.map(p => ({ p, u: 1, plein: true })); d.guides = () => g; return d; };
+const arc = (a, b, r = 30, e = 0, n = 60) => Array.from({ length: n + 1 }, (_, i) => { const t = (a + (b - a) * i / n) * 2 * Math.PI, q = r + e * Math.sin(3 * t); return [50 + q * Math.cos(t), 50 + q * Math.sin(t)]; }).flat();
+const aire = p => { let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } return Math.abs(a / 2); };
+const loin = (q, p) => { let m = 0; for (let i = 0; i < q.length; i += 2) { let d = Infinity; for (let j = 0; j < p.length; j += 2) d = Math.min(d, Math.hypot(q[i] - p[j], q[i + 1] - p[j + 1])); m = Math.max(m, d); } return m; };
+test('une forme se remplit dès qu’elle est fermée, et annuler retire le remplissage avec son trait', () => {
+  const d = modele(arc(0, 1)), s = trait(arc(0, 1, 30, 1)); const { fini, n } = d.suivre(s, 0);
+  assert.ok(fini); assert.deepEqual([s.g, s.v, s.m, s.n], [0, 2, 1, n]); assert.equal(s.r.length, 1); assert.equal(d.next(1), -1);
+  assert.ok(loin(s.r[0], resample(s.p, 400)) < .6, 'le remplissage quitte l’encre'); assert.ok(Math.abs(aire(s.r[0]) / (Math.PI * 900) - 1) < .05);
+  d.undo(); assert.equal(d.next(1), 0); assert.equal(d.visible().length, 0); d.redo(); assert.equal(d.next(1), -1);
+});
+test('en morceaux, dans un sens puis dans l’autre, à partir de n’importe où', () => {
+  const d = modele(arc(0, 1)), a = trait(arc(.3, .7)), b = trait(arc(.3, -.05)), c = trait(arc(.68, .97));
+  assert.equal(d.suivre(a, 0).fini, false); assert.equal(a.r, undefined); assert.equal(d.suivre(b, 0).fini, false); assert.ok(d.suivre(c, 0).fini);
+  assert.ok(Math.abs(aire(c.r[0]) / (Math.PI * 900) - 1) < .05); assert.equal(d.visible().length, 3);
+});
+test('une forme encore ouverte ne se remplit pas', () => {
+  const d = modele(arc(0, 1)), { fini, part, ou, reste } = d.suivre(trait(arc(0, .88)), 0); assert.ok(part > FAIT); assert.equal(fini, false); assert.equal(reste.length, 1);
+  assert.ok(Math.hypot(ou[0] - 50 - 30 * Math.cos(.88 * 2 * Math.PI), ou[1] - 50 - 30 * Math.sin(.88 * 2 * Math.PI)) < 3, 'on reprend où le doigt s’est arrêté');
+});
+test('le bout qui manque suit le guide, et rejoint l’encre en douceur', () => {
+  const d = modele(arc(0, 1)), s = trait(arc(0, .96, 32)); assert.ok(d.suivre(s, 0).fini); const r = s.r[0]; let saut = 0;
+  for (let i = 0; i < r.length; i += 2) { const q = Math.hypot(r[i] - 50, r[i + 1] - 50); assert.ok(q > 30 && q < 33.5, q); const j = (i + 2) % r.length; saut = Math.max(saut, Math.abs(q - Math.hypot(r[j] - 50, r[j + 1] - 50))); } assert.ok(saut < 1, saut);
+});
+test('sur une forme étroite, un seul bord ne suffit pas', () => {
+  const fin = [...line(10, 48, 90, 48), ...line(90, 52, 10, 52), 10, 48], d = modele(fin); const { part, fini } = d.suivre(trait(line(10, 48, 90, 48)), 0); assert.equal(fini, false); assert.ok(part < .7, part);
+  assert.ok(d.suivre(trait(line(10, 52, 90, 52)), 0).fini);
+});
+test('dépasser un coin ne laisse pas de blanc dans la pointe', () => {
+  const tri = [...line(20, 80, 50, 20), ...line(50, 20, 80, 80), ...line(80, 80, 20, 80)], d = modele(tri), s = trait([...line(20, 80, 52, 16), ...line(52, 16, 80, 80), ...line(80, 80, 20, 80)]);
+  d.suivre(s, 0); assert.ok(Math.min(...s.r[0].filter((_, i) => i % 2)) < 17);
+});
+test('un petit œil se fait d’un toucher', () => { const d = modele(arc(0, 1, 2)), s = trait([50, 50]); assert.ok(d.suivre(s, 0).fini); assert.ok(aire(s.r[0]) > 12); });
+test('une forme gommée puis refaite repose dessus celles qui la suivaient', () => {
+  const d = modele(arc(0, 1), arc(0, 1, 8)), tete = trait(arc(0, 1)), nez = trait(arc(0, 1, 8), { c: '#1d43d8' }); d.suivre(tete, 0); d.suivre(nez, 1); assert.equal(d.next(2), -1);
+  d.add({ t: 'gomme', c: '#000', w: 6, l: 1, p: arc(0, .5) }); assert.equal(d.next(2), 0);
+  const refait = trait(arc(0, 1)); assert.ok(d.suivre(refait, 0).fini); assert.equal(d.next(2), -1); assert.equal(refait.h.length, 1); assert.deepEqual([refait.h[0].c, refait.h[0].g], ['#1d43d8', undefined]); assert.deepEqual(refait.h[0].r, nez.r);
+});
+test('refaire une forme repose aussi celles qui reposent sur les suivantes, et laisse les autres', () => {
+  const ici = (x, r) => arc(0, 1, r).map((a, i) => i % 2 ? a : a + x), d = modele(ici(-15, 12), ici(0, 12), ici(8, 3), ici(35, 8)); for (let g = 0; g < 4; g++) d.suivre(trait(ici([-15, 0, 8, 35][g], [12, 12, 3, 8][g])), g);
+  d.add({ t: 'gomme', c: '#000', w: 3, l: 1, p: arc(.2, .8, 12).map((a, i) => i % 2 ? a : a - 15) }); assert.equal(d.next(4), 0); const s = trait(ici(-15, 12)); assert.ok(d.suivre(s, 0).fini); assert.equal(s.h.length, 2);
+});
+test('le remplissage est peint sous le trait ; box le compte', () => {
+  const c = fakeCtx(), s = { ...trait([0, 0, 10, 0, 10, 10]), g: 0, r: [[0, 0, 40, 0, 40, 40]] }; c.closePath = () => c.log.push(['closePath']); drawStroke(c, s);
+  const k = c.log.map(l => l[0]); assert.ok(k.indexOf('fill') >= 0 && k.indexOf('fill') < k.indexOf('stroke')); assert.deepEqual(c.log.find(l => l[0] === 'fill'), ['fill', 'nonzero']); assert.equal(box(s).x1, 40);
+});
+test('l’aide attire en travers, de moins en moins, jamais le long, et sans saut', () => {
+  const a = aimant({ p: line(10, 50, 90, 50), u: 1 }), f = y => a(50, 50 + y)[1] - 50;
+  assert.ok(Math.abs(f(.5) - .25) < .05, f(.5)); assert.equal(f(7), 7); assert.ok(f(5) > 4.5); assert.ok(Math.abs(a(50.3, 52)[0] - 50.3) < 1e-9); assert.ok(a(88, 52)[0] === 88);
+  for (let y = -8, avant = f(-8.05); y <= 8; y += .05) { const v = f(y); assert.ok(v > avant - 1e-9 && v - avant < .15, y + ' ' + (v - avant)); avant = v; }
+  const coin = aimant({ p: [...line(10, 10, 50, 50), ...line(50, 50, 90, 10)], u: 1 }); let p = coin(44, 46);      // en coupant le coin, d'un bord à l'autre
+  for (let x = 44.1; x <= 56; x += .1) { const q = coin(x, 46); assert.ok(Math.hypot(q[0] - p[0], q[1] - p[1]) < .3, x + ' ' + Math.hypot(q[0] - p[0], q[1] - p[1])); p = q; }
+});
+test('un vrai dessin de la version 3 est ancien, garde ses traits et sa note ; un dessin nouveau est à plat', () => {
+  const d = Drawing.from(V3.chat); d.guides = () => { throw new Error('le nouveau modèle ne le concerne pas'); };
+  assert.equal(d.ancien, true); assert.equal(d.guided.length, 13); assert.equal(d.average, 99); assert.equal(d.empty, false); assert.equal(Drawing.from(V3.fleur).guided.length, 4);
+  d.clear(); assert.equal(d.ancien, false); d.undo(); assert.equal(d.ancien, true);
+  const n = modele(arc(0, 1)); n.suivre(trait(arc(0, 1)), 0); assert.equal(n.ancien, false); assert.equal(D(S(1, 1)).ancien, false);
+});
+test('un morceau de forme, même sans note, est déjà un dessin ; entièrement gommé, non', () => {
+  const d = modele(arc(0, 1)); d.suivre(trait(arc(0, .3)), 0); assert.equal(d.empty, false); d.add({ t: 'gomme', c: '#000', w: 8, l: 1, p: arc(0, .3) }); assert.equal(d.empty, true);
+});
+
+/* ---------- Calques ---------- */
+const surCalque = (k, ...p) => ({ t: 'stylo', c: '#e2302b', w: 10, p, ...(k ? { k } : {}) });
+test('calques : trois couches autour du calque actif, dans l’ordre de la pile, et non du temps', () => {
+  const d = new Drawing(1000, 1000), a = surCalque(0, 1, 1), b = surCalque(1, 2, 2), c = surCalque(2, 3, 3), e = surCalque(0, 4, 4);
+  d.add(a); assert.deepEqual(d.calques, [{ id: 0, vu: true }]); assert.equal(d.ajouteCalque(), 1); d.add(b); d.ajouteCalque(); d.add(c); d.add(e);
+  d.actif = 1; assert.deepEqual([d.couches.sous, d.couches.ink, d.couches.lines], [[a, e], [b], [c]]); assert.deepEqual([e, b, c].map(s => d.coucheDe(s)), ['sous', 'ink', 'lines']);
+  const { sous } = d.couches; d.add(surCalque(1, 5, 5)); assert.equal(d.couches.sous, sous, 'une couche inchangée garde sa liste');
+  d.deplaceCalque(2, -1); assert.deepEqual(d.pile, [0, 2, 1]); assert.deepEqual(d.couches.sous, [a, e, c]); d.deplaceCalque(1, 1); assert.deepEqual(d.pile, [0, 2, 1], 'déjà en haut');
+  d.montre(0, false); assert.deepEqual(d.couches.sous, [c]); assert.ok(d.bounds({ x: 50, y: 50, w: 0, h: 0 }).x <= 0);
+});
+test('calques : supprimer s’annule, un numéro ne resert pas, et tout est enregistré', () => {
+  const d = new Drawing(1000, 1000), a = surCalque(0, 1, 1); d.add(a); d.ajouteCalque(); d.add(surCalque(1, 2, 2)); d.montre(0, false); d.oteCalque(1);
+  assert.deepEqual([d.pile, d.actif, d.visible()], [[0], 0, [a]]); d.undo(); assert.deepEqual(d.pile, [0, 1]); assert.equal(d.visible().length, 2); d.redo(); assert.equal(d.ajouteCalque(), 2); d.undo(); assert.equal(d.actif, 0);
+  d.undo(); const r = Drawing.from(JSON.parse(JSON.stringify(d))); assert.deepEqual(r.calques, [{ id: 0, vu: false }, { id: 1, vu: true }]); assert.equal(r.visible().length, 2);
+  const seul = new Drawing(1000, 1000); seul.add(a); assert.equal('calques' in seul.toJSON(), false); d.clear(); assert.deepEqual([d.visible(), d.pile], [[], [0, 1]]);
+});
+test('calques : on en ajoute après un coup de gomme guidé, et un nouveau calque naît visible', () => {
+  const d = new Drawing(1000, 1000); d.add(surCalque(0, 1, 1)); d.add({ t: 'gomme', c: '#000', w: 5, l: 1, p: [1, 1] }); assert.equal(d.ajouteCalque(), 1); assert.deepEqual(d.pile, [0, 1]);
+  d.montre(1, false); d.undo(); assert.equal(d.ajouteCalque(), 1); assert.deepEqual(d.calques[1], { id: 1, vu: true });
+});
+
+/* ---------- Refaire, et détails au doigt ---------- */
+test('refaire une forme repose aussi les traits libres, et laisse les trous', () => {
+  const d = modele(arc(0, 1), arc(0, 1, 12)), gomme = (w, ...p) => d.add({ t: 'gomme', c: '#000', w, l: 1, p }); d.add(trait([40, 30, 60, 30], { c: '#00ff00' })); d.suivre(trait(arc(0, 1)), 0); d.suivre(trait(arc(0, 1, 12), { c: '#1d43d8' }), 1);
+  gomme(4, 50, 50); d.add(trait([38, 68, 50, 70, 62, 68], { c: '#000000' })); d.add(trait([95, 95, 99, 99])); gomme(6, ...arc(0, .5)); assert.equal(d.next(2), 0); const s = trait(arc(0, 1)); assert.ok(d.suivre(s, 0).fini);
+  assert.deepEqual(s.h.map(q => q.c), ['#1d43d8', '#000000'], 'ni le trait d’avant, ni celui qui est loin'); assert.deepEqual(s.h[0].z.map(z => z.w), [4]); assert.equal(s.h[1].z?.length ?? 0, 0);
+  // Refaite une deuxième fois, elle reste sous ce qui l'a suivie ; et la suivante, refaite, repose ce qui est sur elle sans reprendre la première.
+  gomme(6, ...arc(.5, 1)); const t = trait(arc(0, 1)); d.suivre(t, 0); assert.deepEqual(t.h.map(q => q.c), ['#1d43d8', '#000000']);
+  gomme(3, ...arc(0, .5, 12)); assert.equal(d.next(2), 1); const u = trait(arc(0, 1, 12)); d.suivre(u, 1); assert.ok(!(u.h || []).some(q => q.r), 'la forme du dessous est repassée dessus');
+});
+test('un petit détail se fait avec un doigt décalé, s’il en a le droit, et le reste à la réouverture', () => {
+  const dec = (p, x, y) => p.map((v, i) => v + (i % 2 ? y : x)), rond = arc(0, 1, 3.2), suit = (e, p) => { const d = modele(rond), s = trait(dec(p, 2, 2.7), e && { e }); return [d.suivre(s, 0), d, s]; };
+  assert.equal(suit(0, rond)[0].fini, false); const [r, d, s] = suit(4, rond); assert.ok(r.fini); assert.ok(r.n > 50, r.n); assert.equal(s.e, 4); assert.ok(loin(s.r[0], resample(s.p, 200)) < .5, 'le remplissage suit l’encre');
+  const o = Drawing.from(JSON.parse(JSON.stringify(d))); o.guides = d.guides; assert.equal(o.next(1), -1);
+  assert.equal(suit(4, arc(0, .45, 3.2))[0].fini, false, 'une moitié ne suffit pas'); const grand = modele(arc(0, 1)), g = trait(arc(0, 1), { e: 2 }); grand.suivre(g, 0); assert.equal('e' in g, false);
 });

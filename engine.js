@@ -1,5 +1,9 @@
 // Moteur de dessin : une page logique de 1000 unités de large et une liste de pas { t, c, w, p, f?, o?, g?, n?, l? }.
-// « Tout effacer » est un pas { t: 'vide' }, ce qui permet de l'annuler.
+// « Tout effacer » est un pas { t: 'vide' }, ce qui permet de l'annuler. Un pas guidé porte aussi v: 2 ; celui qui achève une forme porte r, les
+// contours à remplir, et h, des copies de ce qui doit rester par-dessus quand une forme est refaite sous d'autres (z : les gommes passées sur une copie).
+// e : l'écart permis au doigt quand ce pas a été tracé, s'il dépasse celui de l'élément.
+// k : le calque du pas (absent = 0). { t: 'calques', l: [numéros, du bas vers le haut] } change la pile de calques, et s'annule comme le reste.
+// { t: 'pot', c, r, w } est un remplissage au pot de peinture ; w : de combien il passe sous les traits voisins.
 (function (root) {
   const TAU = Math.PI * 2, { min, max, ceil, floor, hypot } = Math;
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -21,25 +25,25 @@
   ].map(([id, name, min, max, size, hint]) => ({ id, name, min, max, size, hint }));
 
   // Comment chaque pinceau se dessine. « champ » : voir la classe Champ. r : rayon réel / demi-largeur ; a : opacité propre ;
-  // f : largeur variable selon la vitesse ou, au stylet, la pression ; n : largeur en pixels au-delà de laquelle le champ devient plus grossier.
+  // f : largeur variable selon la vitesse ou, au stylet, la pression ; fond : opacité quand il remplit une forme ; n : largeur en pixels au-delà de laquelle le champ devient plus grossier.
   const RENDU = {
     stylo: { draw: plein }, feutre: { draw: plein }, gomme: { draw: plein }, surligneur: { draw: plein, a: 0.38 },
     pinceau: { draw: ruban, f: 'vitesse' }, plume: { draw: plume, f: 'pression' },
     pointille: { draw: points }, arcenciel: { draw: arc, multi: true },
     crayon: { champ: mine, n: 160, f: 'pression' }, pastel: { champ: craie, n: 80, r: 1.05, f: 'pression' },
-    aquarelle: { champ: eau, n: 40, r: 1.12 }, aerographe: { champ: nuage, n: 30 }, neon: { champ: tube, n: 90, r: 3.2 },
+    aquarelle: { champ: eau, n: 40, r: 1.12, fond: 0.42 }, aerographe: { champ: nuage, n: 30, fond: 0.8 }, neon: { champ: tube, n: 90, r: 3.2, fond: 0.35 },
   };
   const rendu = s => Object.hasOwn(RENDU, s.t) ? RENDU[s.t] : RENDU.stylo;
   // Demi-épaisseur réelle d'un trait, et le rectangle qu'il occupe (gardé : un pas ajouté ne change plus).
-  const reach = s => s.w / 2 * (rendu(s).r || 1) * (s.f && rendu(s).f ? max(1, ...s.f) : 1);
+  const reach = s => (s.w || 0) / 2 * (rendu(s).r || 1) * (s.f && rendu(s).f ? max(1, ...s.f) : 1);
   const boxes = new WeakMap();
   function box(s) {
-    let b = boxes.get(s);
-    if (!b || b.n !== s.p.length) {
-      const r = reach(s); b = { n: s.p.length, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-      for (let i = 0; i < s.p.length; i += 2) {
-        b.x0 = min(b.x0, s.p[i] - r); b.x1 = max(b.x1, s.p[i] + r); b.y0 = min(b.y0, s.p[i + 1] - r); b.y1 = max(b.y1, s.p[i + 1] + r);
-      }
+    let b = boxes.get(s); const n = s.p?.length || 0;
+    if (!b || b.n !== n || b.r !== s.r) {
+      b = { n, r: s.r, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      const prend = (p, r) => { for (let i = 0; i < p.length; i += 2) { b.x0 = min(b.x0, p[i] - r); b.x1 = max(b.x1, p[i] + r); b.y0 = min(b.y0, p[i + 1] - r); b.y1 = max(b.y1, p[i + 1] + r); } };
+      if (n) prend(s.p, reach(s)); for (const q of s.r || []) prend(q, s.t === 'pot' ? (s.w || 0) / 2 : 0);
+      for (const q of s.h || []) { const a = box(q); prend([a.x0, a.y0, a.x1, a.y1], 0); }
       boxes.set(s, b);
     }
     return b;
@@ -47,97 +51,349 @@
 
   class Drawing {
     #vu;   // ce qui se calcule à partir de steps, gardé tant que steps ne change pas
-    constructor(w, h) { this.w = w; this.h = h; this.steps = []; this.undone = []; this.free = false; }
+    // actif : le calque où l'on dessine. caches : les calques qu'on ne voit pas ; cacher n'est pas un pas, pour ne rien perdre de ce qui est annulé.
+    constructor(w, h) { this.w = w; this.h = h; this.steps = []; this.undone = []; this.free = false; this.actif = 0; this.caches = []; }
     add(step) { this.steps.push(step); this.undone = []; }
     clear() { if (this.visible().length) this.add({ t: 'vide' }); }
-    undo() { if (this.steps.length) this.undone.push(this.steps.pop()); }
-    redo() { if (this.undone.length) this.steps.push(this.undone.pop()); }
+    undo() { if (this.steps.length) this.undone.push(this.steps.pop()); this.#recale(); }
+    redo() { if (this.undone.length) this.steps.push(this.undone.pop()); this.#recale(); }
+    #recale() { if (!this.pile.includes(this.actif)) this.actif = this.pile.at(-1); }
     get canUndo() { return this.steps.length > 0; }
     get canRedo() { return this.undone.length > 0; }
-    visible() { return this.steps.slice(this.steps.findLastIndex(s => s.t === 'vide') + 1); }
-    get empty() { return !this.visible().some(s => s.t !== 'gomme' && s.g === undefined) && !this.guided.length; }
+    // Les pas qui comptent, dans l'ordre où ils ont été faits : depuis le dernier « Tout effacer », sur les calques qui existent encore.
+    visible() {
+      const c = this.#cache(); if (c.vis) return c.vis;
+      const ids = this.pile; return c.vis = this.steps.slice(this.steps.findLastIndex(s => s.t === 'vide') + 1).filter(s => s.t !== 'calques' && ids.includes(s.k || 0));
+    }
+
+    /* Les calques, du bas vers le haut. */
+    get pile() { return this.#cache().pile ??= this.steps.findLast(s => s.t === 'calques')?.l || [0]; }      // leurs numéros
+    get calques() { return this.pile.map(id => ({ id, vu: !this.caches.includes(id) })); }
+    empile(l) { this.add({ t: 'calques', l }); }
+    ajouteCalque() { const id = max(0, ...this.steps.map(s => max(s.k || 0, ...(s.t === 'calques' ? s.l : [])))) + 1, l = [...this.pile]; l.splice(l.indexOf(this.actif) + 1, 0, id); this.empile(l); this.actif = id; this.montre(id); return id; }      // un numéro ne ressert que si son ajout a été annulé
+    oteCalque(id) { const i = this.pile.indexOf(id), l = this.pile.filter(k => k !== id); this.empile(l); if (this.actif === id) this.actif = l[max(0, i - 1)]; }
+    deplaceCalque(id, d) { const l = [...this.pile], i = l.indexOf(id), j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; this.empile(l); }
+    montre(id, oui = true) { this.caches = this.caches.filter(k => k !== id); if (!oui) this.caches.push(id); }
+    // Ce qu'on peint, en trois couches au plus, quel que soit le nombre de calques : sous le calque actif (sous), lui (ink), et au-dessus (lines).
+    // Dans un dessin ancien, lines tient les traits guidés, et ink le coloriage. Une liste reste le même objet tant que son contenu ne change pas.
+    #avant = {};
+    get couches() {
+      const c = this.#cache(), { actif } = this, etat = actif + '|' + this.caches; if (c.couches?.etat === etat) return c.couches;
+      const vis = this.visible(), l = { sous: [], ink: [], lines: [] };
+      if (this.ancien) for (const s of vis) { if (s.g === undefined) l.ink.push(s); if (s.g !== undefined || (s.t === 'gomme' && s.l)) l.lines.push(s); }
+      else if (this.pile.length === 1) l.ink = this.caches.includes(this.pile[0]) ? [] : vis;
+      else { let ou = 'sous'; for (const { id, vu } of this.calques) { if (id === actif) ou = 'ink'; if (vu) for (const s of vis) if ((s.k || 0) === id) l[ou].push(s); if (id === actif) ou = 'lines'; } }
+      for (const n in l) { const v = this.#avant[n]; if (v && v !== l[n] && v.length === l[n].length && v.every((s, i) => s === l[n][i])) l[n] = v; }
+      this.#avant = l; return c.couches = { ...l, etat };
+    }
+    // La couche où se voit ce pas.
+    coucheDe(s) { if (this.ancien) return s.g === undefined ? 'ink' : 'lines'; const d = this.pile.indexOf(s.k || 0) - this.pile.indexOf(this.actif); return d < 0 ? 'sous' : d ? 'lines' : 'ink'; }
+
+    // Rien à montrer : aucun trait, ou seulement des traits guidés gommés depuis.
+    get empty() { const vis = this.visible(); return !vis.some((s, i) => s.t !== 'gomme' && (s.g === undefined || partEffacee(s, gommesSur(vis, i)) < 0.5)); }
     #cache() {
       const { steps } = this, n = steps.length, last = steps[n - 1];
       if (this.#vu?.steps !== steps || this.#vu.n !== n || this.#vu.last !== last) this.#vu = { steps, n, last };
       return this.#vu;
     }
-    // Les traits du modèle déjà faits. Un trait guidé porte g, son numéro dans le modèle ; il peut se faire en plusieurs morceaux, et
-    // celui qui l'achève porte la note n (et m: 1 ; les anciens dessins, faits d'un seul trait, ne l'ont pas). Il redevient à faire si la gomme en a trop enlevé. L'encre, elle, n'est jamais retirée d'office.
-    // guides, facultatif : () => [{ p, u } de chaque trait du modèle], en unités de page (voir couverture), pour mesurer ce qui reste à couvrir.
+    // Un dessin des versions 1 à 3, guidé par les anciens modèles, faits de traits : il s'affiche en deux couches, les traits guidés par-dessus le coloriage.
+    // Les autres sont à plat : tous les pas se superposent dans l'ordre.
+    get ancien() { return this.#cache().ancien ??= this.visible().some(s => s.g !== undefined && s.v !== 2); }
+    // Les éléments du modèle déjà faits. Un pas guidé porte g, le numéro de l'élément ; il peut se faire en plusieurs morceaux, et
+    // celui qui l'achève porte la note n (et m: 1). Il redevient à faire si la gomme en a trop enlevé. L'encre, elle, n'est jamais retirée d'office.
+    // guides : () => [{ p, u, plein? } de chaque élément], en unités de page (voir couverture), pour mesurer ce qui reste à couvrir.
     lines() {
       const c = this.#cache(); if (c.lines) return c.lines;
       const vis = this.visible(), out = [];
       vis.forEach((s, i) => { if (s.n !== undefined) out[s.g] = i; });
       out.forEach((i, g) => {
-        const reste = this.guides && vis[i].m ? this.suivi(g).part >= RESTE : partEffacee(vis[i], vis.slice(i + 1).filter(s => s.t === 'gomme' && s.l)) < 0.5;
+        const reste = this.guides && vis[i].v === 2 ? this.suivi(g).part >= RESTE : partEffacee(vis[i], gommesSur(vis, i)) < 0.5;
         if (reste) out[g] = vis[i]; else delete out[g];
       });
       return c.lines = out;
     }
-    // Où en est le trait g du modèle : voir couverture().
+    // Où en est l'élément g du modèle : voir couverture().
     suivi(g) {
       const c = this.#cache(), vis = this.visible(); c.suivi ||= [];
-      return c.suivi[g] ||= couverture(vis.flatMap((s, i) => s.g === g ? [restant(s, vis.slice(i + 1).filter(s => s.t === 'gomme' && s.l))] : []), this.guides()[g]);
+      return c.suivi[g] ||= couverture(vis.flatMap((s, i) => s.g === g ? restes(s, gommesSur(vis, i)) : []), this.guide(g, vis.reduce((e, s) => s.g === g ? max(e, s.e || 0) : e, 0)));
+    }
+    // Le guide de l'élément g, avec au moins l'écart e permis au doigt.
+    guide(g, e) { return elargi(this.guides()[g], e); }
+    // Ajoute un trait qui suit l'élément g. S'il l'achève, il porte la note et, pour une forme, le contour à remplir. Rend où l'on en est.
+    suivre(s, g) {
+      const dessus = this.#dessus(g, s.k || 0); s.g = g; s.v = 2; if (this.guide(g, s.e) === this.guides()[g]) delete s.e; this.add(s);
+      const etat = this.suivi(g), { guide } = etat; if (!etat.fini) return etat;
+      s.n = etat.n; s.m = 1;
+      if (guide.plein) {
+        s.r = [contour(etat.morceaux, guide, s.w)];
+        // Une forme gommée puis refaite passerait par-dessus la suite : on repose dessus ce qu'elle cacherait, moins ce que la gomme en avait enlevé.
+        const moi = { r: s.r, w: s.w }, caches = [], h = dessus.filter(({ s: q }) => (q.g === undefined ? frole(moi, q) : recouvre(moi, q)) || caches.some(c => recouvre(c, q) || (q.g === undefined || c.g === undefined) && croise(box(c), box(q))) ? caches.push(q) : false);
+        if (h.length) s.h = h.map(({ s: { g, n, m, v, h, e, ...q }, z }) => z.length ? { ...q, z: z.map(({ t, w, p }) => ({ t, w, p })) } : q);
+      }
+      this.steps = this.steps.slice(); return etat;
+    }
+    // Ce qui est posé au-dessus de l'élément g, du bas vers le haut, s'il a déjà été achevé : [{ s, z: les gommes passées dessus }].
+    #dessus(g, k) {
+      const l = [], rang = g => l.some(a => a.s.g === g && a.s.n !== undefined) ? l.findLastIndex(a => a.s.g === g) : -1;
+      for (const s of this.visible()) {
+        if ((s.k || 0) !== k) continue; if (s.t === 'gomme') { for (const a of l) if (gratte(s, a.s)) a.z.push(s); continue; }
+        const i = s.g === undefined ? -1 : rang(s.g); l.splice(i < 0 ? l.length : i + 1, 0, { s, z: [] });      // un élément refait reprend sa place, sous ce qui l'avait suivi
+      }
+      const i = rang(g); return i < 0 ? [] : l.slice(i + 1).filter(({ s }) => s.g === undefined || s.g > g);
     }
     next(total) { const l = this.lines(); for (let g = 0; g < total; g++) if (!l[g]) return g; return -1; }
     get guided() { return this.lines().filter(Boolean); }
     get average() { const g = this.guided; return g.length ? Math.round(g.reduce((a, s) => a + s.n, 0) / g.length) : 0; }
     // La page et toute l'encre, même dessinée hors de la page. r remplace la page (pour cadrer au plus près).
     bounds(r = { x: 0, y: 0, w: this.w, h: this.h }) {
-      const c = this.#cache(), id = [r.x, r.y, r.w, r.h].join(); if (c[id]) return { ...c[id] };
+      const c = this.#cache(), id = [r.x, r.y, r.w, r.h, this.caches].join(); if (c[id]) return { ...c[id] };
       let x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
       for (const s of this.visible()) {
-        if (s.t === 'gomme') continue;
+        if (s.t === 'gomme' || this.caches.includes(s.k || 0)) continue;
         const b = box(s); x0 = min(x0, b.x0); y0 = min(y0, b.y0); x1 = max(x1, b.x1); y1 = max(y1, b.y1);
       }
       return { ...(c[id] = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }) };
     }
-    toJSON() { return { w: this.w, h: this.h, s: this.steps, free: this.free }; }
+    toJSON() { return { w: this.w, h: this.h, s: this.steps, free: this.free, ...(this.pile.length > 1 || this.caches.length ? { calques: this.calques, actif: this.actif } : {}) }; }
     static from(o) {
       if (!o || !(o.w > 0) || !(o.h > 0) || !Array.isArray(o.s)) return null;
-      const d = new Drawing(o.w, o.h); d.steps = o.s; d.free = !!o.free; return d;
+      const d = new Drawing(o.w, o.h); d.steps = o.s; d.free = !!o.free;
+      d.caches = (o.calques || []).filter(c => !c.vu).map(c => c.id); d.actif = d.pile.includes(o.actif) ? o.actif : d.pile.at(-1); return d;
     }
   }
 
+  // Les gommes passées après le pas i et qui effacent aussi les traits guidés.
+  const gommesSur = (vis, i) => vis.slice(i + 1).filter(s => s.t === 'gomme' && s.l);
+  const croise = (a, b) => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
+  // Le point est-il dans les contours r ?
+  function contient(r, x, y, regle = 'nonzero') {
+    let tours = 0;
+    for (const p of r) for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+      const a = p[j + 1], b = p[i + 1]; if ((a > y) !== (b > y) && x < p[j] + (p[i] - p[j]) * (y - a) / (b - a)) tours += b > a ? 1 : -1;
+    }
+    return regle === 'evenodd' ? tours % 2 !== 0 : tours !== 0;
+  }
+  // Le remplissage de a passe-t-il sur le pas b ?
+  function recouvre(a, b) {
+    if (!a.r || !croise(box(a), box(b))) return false; const un = (p, r) => { for (let i = 0; i < p.length; i += 2) if (contient(r, p[i], p[i + 1])) return true; return false; };
+    return un(b.r ? b.r[0] : b.p || [], a.r) || (!!b.r && un(a.r[0], b.r));
+  }
+  // Le trait b passe-t-il sur la forme a, son contour compris ?
+  function frole(a, b) {
+    if (!croise(box(a), box(b))) return false; if (recouvre(a, b)) return true; const p = b.p || [], l = (a.w + (b.w || 0)) / 2;
+    for (let i = 0; i < p.length; i += 2) if (auTrait(a.r[0], p[i], p[i + 1]) <= l) return true; return false;
+  }
+  // La gomme e enlève-t-elle quelque chose au pas a ?
+  function gratte(e, a) {
+    if (!croise(box(e), box(a))) return false; const long = pathLength(e.p), q = long ? resample(e.p, clamp(ceil(long / e.w * 3), 1, 600) + 1) : e.p, l = e.w / 2 + reach(a);
+    for (let i = 0; i < q.length; i += 2) if (a.r && contient(a.r, q[i], q[i + 1]) || a.p?.length && auTrait(a.p, q[i], q[i + 1]) <= l || a.r?.some(r => auTrait(r, q[i], q[i + 1]) <= l)) return true; return false;
+  }
   // Part (0..1) de la longueur d'un trait passée sous des gommes.
-  function partEffacee(s, gommes) { return gommes.length && s.p.length ? 1 - restant(s, gommes, 64).length / resample(s.p, 64).length : 0; }
-  // Les points d'un trait, régulièrement espacés, sans ceux que des gommes ont effacés.
-  function restant(s, gommes, nb = clamp(ceil(pathLength(s.p) / 2), 2, 500)) {
-    const q = resample(s.p, nb), n = q.length / 2, out = []; if (!gommes.length) return q;
-    const touche = (x, y, { p, w }) => {
-      const r2 = w * w / 4;
-      for (let i = 0; i < p.length; i += 2) {
-        const j = max(0, i - 2), dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], l = dx * dx + dy * dy;
-        const t = l ? clamp(((x - p[j]) * dx + (y - p[j + 1]) * dy) / l, 0, 1) : 0;
-        if ((x - p[j] - t * dx) ** 2 + (y - p[j + 1] - t * dy) ** 2 <= r2) return true;
+  function partEffacee(s, gommes) { return gommes.length && s.p.length ? 1 - restes(s, gommes).reduce((a, m) => a + m.length, 0) / restes(s, gommes).sur : 0; }
+  // Ce que des gommes ont laissé d'un trait : des morceaux, en points régulièrement espacés. Le résultat est gardé tant que les gommes qui le touchent sont les mêmes.
+  const laisse = new WeakMap(), memes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  function restes(s, gommes) {
+    const pres = gommes.filter(g => croise(box(g), box(s))), vu = laisse.get(s); if (vu && memes(vu.pres, pres)) return vu.out;
+    let out = [s.p], coupe = true; out.sur = s.p.length;
+    if (pres.length) {
+      const q = resample(s.p, clamp(ceil(pathLength(s.p) / 2), 64, 500)); out = []; out.sur = q.length;
+      const touche = (x, y, { p, w }) => {
+        const r2 = w * w / 4;
+        for (let i = 0; i < p.length; i += 2) {
+          const j = max(0, i - 2), dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], l = dx * dx + dy * dy;
+          const t = l ? clamp(((x - p[j]) * dx + (y - p[j + 1]) * dy) / l, 0, 1) : 0;
+          if ((x - p[j] - t * dx) ** 2 + (y - p[j + 1] - t * dy) ** 2 <= r2) return true;
+        }
+        return false;
+      };
+      for (let i = 0; i < q.length; i += 2) {
+        if (pres.some(g => touche(q[i], q[i + 1], g))) { coupe = true; continue; }
+        if (coupe) out.push([]); coupe = false; out.at(-1).push(q[i], q[i + 1]);
       }
-      return false;
-    };
-    const near = gommes.filter(g => { const a = box(g), b = box(s); return a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0; });
-    for (let i = 0; i < n; i++) if (!near.some(g => touche(q[2 * i], q[2 * i + 1], g))) out.push(q[2 * i], q[2 * i + 1]);
-    return out;
+    }
+    laisse.set(s, { pres, out }); return out;
   }
 
-  // Un trait du modèle se fait en un ou plusieurs morceaux. guide = { p, u } : ses points, et la taille d'une unité du modèle (il en fait 100 de côté).
-  // part : ce qui est couvert, de 0 à 1. ou : le premier point qui reste à couvrir, ou null. n : la note sur 100, d'après l'écart moyen
-  // entre l'encre et le guide, dans les deux sens (tout est couvert, rien ne dépasse), donc sans sens de tracé imposé.
+  /* ---------- Suivre le modèle ----------
+     guide = { p, u, plein? } : ses points, la taille d'une unité du modèle (il en fait 100 de côté), et s'il se remplit.
+     L'encre peut le suivre en plusieurs morceaux, dans les deux sens, à partir de n'importe où. */
   const FAIT = 0.85, RESTE = 0.7;      // achevé à partir de FAIT ; à refaire si la gomme le ramène sous RESTE
-  const tolerance = ({ p, u }) => clamp(pathLength(p) * 0.15, 2.8 * u, 6.5 * u);      // on passe plus d'écart à un long trait qu'à un détail
-  const ecart = (q, x, y) => { let d = Infinity; for (let i = 0; i < q.length; i += 2) d = min(d, hypot(q[i] - x, q[i + 1] - y)); return d; };
+  const tolerance = ({ p, u, large = 0 }) => max(large, clamp(pathLength(p) * 0.15, 2.8 * u, 6.5 * u));      // on passe plus d'écart à un long trait qu'à un détail
+  // Le même guide, qui permet au moins l'écart e : sur un petit écran, un détail est plus petit que l'imprécision du doigt. Sert quand e compte vraiment.
+  const elargis = new WeakMap(), COURT = 160;
+  function elargi(guide, e) {
+    const t = tolerance(guide); if (!(e > 0) || e < 0.7 * t && pathLength(guide.p) > COURT * guide.u) return guide; let l = elargis.get(guide); if (!l) elargis.set(guide, l = new Map());
+    if (!l.has(e)) l.set(e, { ...guide, large: max(e, t) }); return l.get(e);
+  }
+  const ecart = (q, x, y) => { let d = Infinity; for (let i = 0; i < q.length; i += 2) { const a = q[i] - x, b = q[i + 1] - y, e = a * a + b * b; if (e < d) d = e; } return Math.sqrt(d); };
+  const auTrait = (q, x, y) => {      // la distance à la ligne brisée q, et non plus à ses seuls points
+    let d = Infinity; if (q.length < 4) return ecart(q, x, y);
+    for (let i = 2; i < q.length; i += 2) { const ax = q[i - 2] - x, ay = q[i - 1] - y, dx = q[i] - x - ax, dy = q[i + 1] - y - ay, l = dx * dx + dy * dy, t = l ? clamp(-(ax * dx + ay * dy) / l, 0, 1) : 0, a = ax + t * dx, b = ay + t * dy, e = a * a + b * b; if (e < d) d = e; }
+    return Math.sqrt(d);
+  };
+  const mod = (a, n) => (a % n + n) % n;
+  // Le guide en n points P espacés de h, avec sa normale en chaque point (vers l'extérieur s'il est fermé).
+  const reperes = new WeakMap();
+  function repere(guide) {
+    let R = reperes.get(guide); if (R) return R;
+    const { p, u } = guide, L = pathLength(p), ferme = L > 0 && hypot(p[0] - p.at(-2), p[1] - p.at(-1)) < 0.5 * u;
+    const P = resample(p, clamp(Math.round(L / (0.8 * u)), 16, 320) + 1); if (ferme) P.length -= 2;
+    const n = P.length / 2, h = L / (ferme ? n : n - 1 || 1), N = []; let aire = 0;
+    for (let i = 0; i < n; i++) {
+      const a = ferme ? mod(i - 1, n) : max(0, i - 1), b = ferme ? mod(i + 1, n) : min(n - 1, i + 1), x = P[2 * b] - P[2 * a], y = P[2 * b + 1] - P[2 * a + 1], l = hypot(x, y) || 1;
+      N.push(y / l, -x / l); aire += P[2 * i] * P[2 * b + 1] - P[2 * b] * P[2 * i + 1];
+    }
+    if (aire < 0) for (let i = 0; i < N.length; i++) N[i] = -N[i];
+    reperes.set(guide, R = { P, N, n, h, L, ferme, tol: tolerance(guide) }); return R;
+  }
+
+  // À quel point du guide répond chaque point d'un morceau d'encre ? La suite la plus proche du guide où l'on avance pas à pas (programmation
+  // dynamique) : sur une forme étroite, l'encre d'un bord n'est donc pas prise pour celle de l'autre.
+  const paires = new WeakMap();
+  function apparie(m, guide) {
+    const vu = paires.get(m); if (vu?.guide === guide) return vu;
+    const { h, L, tol } = repere(guide), long = pathLength(m), q = long ? resample(m, clamp(Math.round(long / h), 1, 600) + 1) : [m[0], m[1]];
+    let r = aligne(q, guide, long);
+    // Un doigt est souvent décalé, toujours du même côté : pour un petit élément, c'est le trait ramené sur le guide qu'on lui compare, si cela va mieux.
+    if (guide.large && L < COURT * guide.u && q.length > 8) {
+      const { P } = repere(guide), nb = q.length / 2, moy = (p, k) => { let s = 0; for (let i = k; i < p.length; i += 2) s += p[i]; return s / (p.length / 2); }; let x = 0, y = 0;
+      const essaie = (X, Y) => {
+        const l = hypot(X, Y), k = l > tol ? tol / l : 1; X *= k; Y *= k; if (hypot(X - x, Y - y) < 0.1 * guide.u) return false; const a = aligne(q.map((v, i) => v + (i % 2 ? Y : X)), guide, long);
+        if (a.prix >= r.prix) return false; r = a; x = X; y = Y; return true;
+      };
+      if (long > 0.8 * L && long < 1.3 * L) essaie(moy(P, 0) - moy(q, 0), moy(P, 1) - moy(q, 1));      // tout le tour d'un coup : les deux milieux se répondent
+      for (let t = 0; t < 12; t++) { let X = 0, Y = 0; r.idx.forEach((i, j) => { X += (P[2 * i] - q[2 * j]) / nb; Y += (P[2 * i + 1] - q[2 * j + 1]) / nb; }); if (!essaie(X, Y)) break; }
+    }
+    r = { guide, q, nb: q.length / 2, idx: r.idx, bien: r.bien }; paires.set(m, r); return r;
+  }
+  function aligne(q, guide, long) {
+    const { P, n, h, ferme, tol } = repere(guide), nb = q.length / 2;
+    const pas = nb > 1 ? long / (nb - 1) / h : 1, W = ceil(2.5 * max(1, pas)), loin = (1.5 * tol) ** 2, D = (j, i) => (q[2 * j] - P[2 * i]) ** 2 + (q[2 * j + 1] - P[2 * i + 1]) ** 2;
+    const prix = Array.from({ length: 2 * W + 1 }, (_, a) => 0.4 * (guide.u * (Math.abs(a - W) - pas) / max(1, pas)) ** 2), de = new Int16Array(nb * n);
+    let cout = new Float64Array(n), c = new Float64Array(n); for (let i = 0; i < n; i++) cout[i] = min(D(0, i), loin);
+    for (let j = 1; j < nb; j++) {
+      const x = q[2 * j], y = q[2 * j + 1];
+      for (let i = 0; i < n; i++) {
+        let bon = Infinity, ou = i;
+        for (let a = -W; a <= W; a++) { let k = i - a; if (k < 0 || k >= n) { if (!ferme) continue; k = mod(k, n); } const v = cout[k] + prix[a + W]; if (v < bon) { bon = v; ou = k; } }
+        const dx = x - P[2 * i], dy = y - P[2 * i + 1], d = dx * dx + dy * dy; c[i] = bon + (d < loin ? d : loin); de[j * n + i] = ou;
+      }
+      [cout, c] = [c, cout];
+    }
+    const idx = new Int16Array(nb), bien = new Uint8Array(nb), total = min(...cout); let i = cout.indexOf(total);
+    for (let j = nb - 1; j >= 0; j--) { idx[j] = i; bien[j] = D(j, i) <= tol * tol; i = de[j * n + i]; }
+    return { idx, bien, prix: total };
+  }
+  // Appelle f(i, j) pour chaque point i du guide atteint par le morceau, à la position j (fractionnaire) de ses points.
+  function parcourt(m, guide, f) {
+    const { nb, idx, bien } = apparie(m, guide), { n, ferme } = repere(guide);
+    for (let j = 0; j < nb; j++) {
+      if (!bien[j]) continue; f(idx[j], j); if (j + 1 === nb || !bien[j + 1]) continue;
+      let s = idx[j + 1] - idx[j]; if (ferme && Math.abs(s) > n / 2) s -= Math.sign(s) * n;
+      for (let a = 1; a < Math.abs(s); a++) f(mod(idx[j] + Math.sign(s) * a, n), j + a / Math.abs(s));
+    }
+  }
+
+  // part : ce qui est couvert, de 0 à 1. reste : ce qui ne l'est pas, en longueurs [de, à] le long du guide (à peut dépasser le bout d'un guide fermé).
+  // ou : le point où reprendre, ou null. fini : achevé, et refermé si c'est une forme. n : la note sur 100, d'après l'écart moyen entre l'encre
+  // et le guide, dans les deux sens (tout est couvert, rien ne dépasse), donc sans sens de tracé imposé.
+  const suivis = new WeakMap();
   function couverture(morceaux, guide) {
-    const { p, u } = guide, g = resample(p, 64), ligne = resample(p, 256), tol = tolerance(guide), encre = morceaux.flat(), long = pathLength(p);
-    let k = 0, manque = 0, hors = 0, ou = null;
-    for (let i = 0; i < g.length; i += 2) { const d = ecart(encre, g[i], g[i + 1]); manque += d; if (d <= tol) k++; else ou ||= [g[i], g[i + 1]]; }
-    for (let i = 0; i < encre.length; i += 2) hors += ecart(ligne, encre[i], encre[i + 1]);
-    let n = encre.length ? 100 - 14 * max(0, max(hors / encre.length, manque / g.length) * 2 / u - 0.1) : 0;
-    const ratio = morceaux.reduce((a, m) => a + pathLength(m), 0) / long; if (long > 20 * u && ratio > 1.6) n *= 1.6 / ratio;      // gribouillage
-    return { part: k * 2 / g.length, ou, n: Math.round(clamp(n, 0, 100)) };
+    const vu = suivis.get(guide); if (vu && memes(vu.morceaux, morceaux)) return vu;
+    const { p, u } = guide, { P, n, h, L, ferme } = repere(guide), points = morceaux.map(m => apparie(m, guide).q), encre = points.flat(), couvert = new Uint8Array(n);
+    for (const m of morceaux) parcourt(m, guide, i => { couvert[i] = 1; });
+    const pres = L < 24 * u ? 2.8 * u : 1.2 * u; if (encre.length) for (let i = 0; i < n; i++) if (!couvert[i] && ecart(encre, P[2 * i], P[2 * i + 1]) <= pres) couvert[i] = 1;      // un petit œil se fait d'un toucher
+    // Les passages à découvert, sans compter les petits trous entre deux morceaux.
+    const trous = () => {
+      const l = [], de = ferme ? couvert.indexOf(1) + 1 : 0; if (ferme && !de) return [[0, n]];
+      for (let k = 0, a = -1; k <= n; k++) { const libre = k < n && !couvert[(de + k) % n]; if (libre && a < 0) a = k; if (!libre && a >= 0) { l.push([(de + a) % n, k - a]); a = -1; } }
+      return l;
+    };
+    for (const [a, l] of trous()) if (l * h < 2.5 * u && (ferme || (a && a + l < n))) for (let k = 0; k < l; k++) couvert[(a + k) % n] = 1;
+    const vides = trous(), reste = vides.map(([a, l]) => l === n ? [0, L] : ferme ? [(a - 0.5) * h, (a + l - 0.5) * h] : [max(0, (a - 0.5) * h), min(L, (a + l - 0.5) * h)]);
+    const part = couvert.reduce((a, b) => a + b, 0) / n, long = max(0, ...reste.map(([a, b]) => b - a));
+    let ou = null;
+    if (reste.length) {      // là où le doigt s'est arrêté, sinon au début du plus long passage
+      const [fx, fy] = encre.slice(-2), bouts = encre.length ? vides.flatMap(([a, l]) => [a, (a + l - 1) % n]) : [], d = i => hypot(P[2 * i] - fx, P[2 * i + 1] - fy);
+      const proche = bouts.sort((a, b) => d(a) - d(b))[0], i = proche !== undefined && d(proche) < 9 * u ? proche : vides.reduce((a, b) => b[1] > a[1] ? b : a)[0]; ou = [P[2 * i], P[2 * i + 1]];
+    }
+    const g = resample(p, 64), aise = guide.large ? guide.large / tolerance({ p, u }) : 1; let manque = 0, hors = 0;
+    for (let i = 0; i < g.length; i += 2) manque += min(...points.map(q => auTrait(q, g[i], g[i + 1])));
+    for (let i = 0; i < encre.length; i += 2) hors += auTrait(p, encre[i], encre[i + 1]);
+    let note = encre.length ? 100 - 14 * max(0, max(hors / encre.length, manque / g.length) * 2 / u / aise - 0.1) : 0;
+    const ratio = morceaux.reduce((a, m) => a + pathLength(m), 0) / L; if (L > 20 * u && ratio > 1.6) note *= 1.6 / ratio;      // gribouillage
+    const r = { guide, morceaux, part, reste, ou, fini: part >= FAIT && (!ferme || long <= max(5 * u, 0.06 * L)), n: Math.round(clamp(note, 0, 100)) };
+    suivis.set(guide, r); return r;
   }
   // Ces points suivent-ils le guide, au moins pour moitié ? Sinon c'est un dessin à part, à garder tel quel.
   function suit(points, guide) {
     const q = resample(points, 64), ligne = resample(guide.p, 256), tol = tolerance(guide); let k = 0;
     for (let i = 0; i < q.length; i += 2) if (ecart(ligne, q[i], q[i + 1]) <= tol) k++;
     return k >= q.length / 4;
+  }
+
+  // Le contour à remplir d'une forme achevée : il suit le milieu de l'encre, et le guide là où elle manque. w : l'épaisseur du trait.
+  // On fait le tour du guide. Où l'encre est passée plusieurs fois, le trait le plus à l'extérieur compte : il ne reste pas de blanc entre deux.
+  // Dans un trou, l'écart entre l'encre et le guide se résorbe en douceur, et l'on va jusqu'au bord qu'aurait eu le trait.
+  function contour(morceaux, guide, w) {
+    const { P, N, n, h } = repere(guide), { u } = guide, ici = Array.from({ length: n }, () => []), Q = morceaux.map(m => apparie(m, guide).q);
+    morceaux.forEach((m, k) => parcourt(m, guide, (i, j) => ici[i].push([k, j])));
+    const at = ([k, j]) => { const q = Q[k], a = 2 * floor(j), b = min(a + 2, q.length - 2), t = j % 1; return [q[a] + (q[b] - q[a]) * t, q[a + 1] + (q[b + 1] - q[a + 1]) * t]; };
+    const out = [], ecrit = (x, y) => out.push(x, y), doux = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+    let avant = null;
+    const choisit = i => {      // l'encre qui répond au point i : la plus dehors, sans changer de passage pour rien
+      let bon = null, mieux = -Infinity;
+      for (const c of ici[i]) {
+        const [x, y] = at(c), dehors = (x - P[2 * i]) * N[2 * i] + (y - P[2 * i + 1]) * N[2 * i + 1], saute = avant && (c[0] !== avant[0] || Math.abs(c[1] - avant[1]) > 5), v = dehors - (saute ? 0.5 * u : 0);
+        if (v > mieux) { mieux = v; bon = c; }
+      }
+      return bon;
+    };
+    const avance = c => {      // d'un passage à l'autre du même morceau, on suit l'encre elle-même
+      if (avant && c[0] === avant[0] && Math.abs(c[1] - avant[1]) * h <= min(14 * u, 0.3 * n * h)) { const s = Math.sign(c[1] - avant[1]); for (let j = s > 0 ? floor(avant[1]) + 1 : ceil(avant[1]) - 1; (c[1] - j) * s > 0; j += s) ecrit(...at([c[0], j])); }
+      ecrit(...at(c)); avant = c;
+    };
+    // On part juste après un trou, s'il y en a un.
+    let de = ici.findIndex((l, i) => l.length && !ici[mod(i - 1, n)].length); if (de < 0) de = ici[0].length ? 0 : -1;
+    if (de < 0) for (let i = 0; i < n; i++) ecrit(P[2 * i] + N[2 * i] * w / 2, P[2 * i + 1] + N[2 * i + 1] * w / 2);
+    else {
+      const dec = (c, i) => { const [x, y] = at(c); return [x - P[2 * i], y - P[2 * i + 1]]; }; let premier = null;
+      for (let k = 0; k < n;) {
+        const i = (de + k) % n;
+        if (ici[i].length) { const c = choisit(i); premier ||= c; avance(c); k++; continue; }
+        let l = 1; while (k + l < n && !ici[(i + l) % n].length) l++;
+        const a = mod(i - 1, n), b = (i + l) % n, A = dec(avant, a); avant = null; const B = dec(b === de ? premier : choisit(b), b), T = min((l + 1) * h, max(8 * u, 3 * hypot(...A), 3 * hypot(...B)));
+        for (let z = 1; z <= l; z++) {
+          const j = (i + z - 1) % n, da = z * h, db = (l + 1 - z) * h, s = doux(1 - da / T), t = doux(1 - db / T), e = w / 2 * min(1, min(da, db) / (w / 2 + 1e-9));
+          ecrit(P[2 * j] + A[0] * s + B[0] * t + N[2 * j] * e, P[2 * j + 1] + A[1] * s + B[1] * t + N[2 * j + 1] * e);
+        }
+        k += l;
+      }
+      if (avant) avance(premier);
+    }
+    return allege(out, 0.25).map(a => Math.round(a * 10) / 10);
+  }
+  // Les points utiles d'une ligne, à tol près (Douglas-Peucker).
+  function allege(p, tol) {
+    const garde = new Uint8Array(p.length / 2), pile = [[0, garde.length - 1]]; garde[0] = garde[garde.length - 1] = 1;
+    while (pile.length) {
+      const [a, b] = pile.pop(), ax = p[2 * a], ay = p[2 * a + 1], dx = p[2 * b] - ax, dy = p[2 * b + 1] - ay, l = dx * dx + dy * dy; let pire = tol, c = -1;
+      for (let i = a + 1; i < b; i++) { const x = p[2 * i] - ax, y = p[2 * i + 1] - ay, t = l ? clamp((x * dx + y * dy) / l, 0, 1) : 0, d = hypot(x - t * dx, y - t * dy); if (d > pire) { pire = d; c = i; } }
+      if (c > 0) { garde[c] = 1; pile.push([a, c], [c, b]); }
+    }
+    return p.filter((_, i) => garde[i >> 1]);
+  }
+
+  // L'aide au tracé : rend (x, y) => [x, y], le point un peu attiré vers le guide. Seulement en travers, jamais le long ; de moitié tout près, de rien
+  // au-delà de la tolérance. Près d'un coin ou entre deux bords, les attractions des points voisins se mêlent : rien ne saute.
+  function aimant(guide) {
+    const { P, N, n, tol } = repere(guide), { u } = guide, D = new Float64Array(n);
+    return (x, y) => {
+      let d = Infinity; for (let i = 0; i < n; i++) d = min(d, D[i] = hypot(P[2 * i] - x, P[2 * i + 1] - y)); if (d >= tol) return [x, y];
+      const t = 0.5 * u + 0.25 * d; let X = 0, Y = 0, Z = 0;
+      for (let i = 0; i < n; i++) { const z = Math.exp((d - D[i]) / t); if (z < 1e-3) continue; const e = (P[2 * i] - x) * N[2 * i] + (P[2 * i + 1] - y) * N[2 * i + 1]; X += z * e * N[2 * i]; Y += z * e * N[2 * i + 1]; Z += z; }
+      const k = 0.5 * (1 - pente(0.1, 1, d / tol)) / Z; return [x + X * k, y + Y * k];
+    };
   }
 
   // Ajoute un point s'il s'éloigne assez du précédent.
@@ -533,17 +789,44 @@
     return new Courbe(s, k, 0.08, b.draw === ruban ? max(s.w * 0.15, 1 / k) : b.draw === arc ? 5 : 1e9);
   };
 
-  // Dessine un pas entier. Le repère courant peut déplacer et agrandir, pas tourner.
+  // Dessine un pas entier : ce qu'il remplit, puis son trait. Le repère courant peut déplacer et agrandir, pas tourner.
   function drawStroke(ctx, s) {
-    if (!s.p?.length) return;
+    if (!s.p?.length && !s.r) return;
     const T = ctx.getTransform?.(), m = T ? { k: hypot(T.a, T.b), x: T.e, y: T.f } : { k: 1, x: 0, y: 0 }; if (!m.k) return;
-    const b = rendu(s), o = (s.t === 'gomme' ? 1 : s.o ?? 1) * (b.a || 1), C = courbe(s, m.k), S = C.all(s.p.length / 2), n = S.length - 1;
+    const b = rendu(s), o = (s.t === 'gomme' ? 1 : s.o ?? 1) * (b.a || 1), C = s.p?.length && courbe(s, m.k), S = C && C.all(s.p.length / 2), n = S && S.length - 1;
+    const tout = g => {
+      g.fillStyle = g.strokeStyle = s.c || '#000';
+      if (s.r) { const a = g.globalAlpha; g.globalAlpha *= b.fond ?? 1; remplis(g, s); g.globalAlpha = a; }
+      // Le pot passe sous les traits du même calque : il ne reste pas de liseré, et ils gardent leur épaisseur.
+      if (s.t === 'pot' && s.w) { g.globalCompositeOperation = 'destination-over'; g.lineWidth = s.w; g.lineJoin = 'round'; g.stroke(); }
+      if (!S) return;
+      if (b.champ) champ(g, s, S, g === ctx ? m : { k: m.k, x: g.getTransform().e, y: g.getTransform().f }); else b.draw(g, s, S, 0, n, S[n].l, m.k);
+    };
     ctx.save();
     ctx.globalCompositeOperation = s.t === 'gomme' ? 'destination-out' : 'source-over'; ctx.globalAlpha *= o;
-    if (b.champ) champ(ctx, s, S, m);
-    else if (b.multi && o < 1) calque(ctx, s, m, g => b.draw(g, s, S, 0, n, S[n].l, m.k));
-    else { ctx.fillStyle = ctx.strokeStyle = s.c || '#000'; b.draw(ctx, s, S, 0, n, S[n].l, m.k); }
+    if (o < 1 && (b.multi || s.r)) calque(ctx, s, m, tout); else tout(ctx);
     ctx.restore();
+    for (const q of s.h || []) q.z || !franc(q) ? recopie(ctx, s, q, m) : drawStroke(ctx, q);
+  }
+  // Une copie gommée, ou qu'on voit au travers, se prépare à part : la gomme n'enlève rien dessous, et rien n'est posé deux fois hors de la forme refaite.
+  const franc = s => (s.o ?? 1) === 1 && !rendu(s).a && !rendu(s).champ;
+  function recopie(ctx, s, q, m) {
+    const { x, y, w, h } = zone(ctx, q, m, 1); if (w <= 0 || h <= 0) return;
+    const feuille = () => { const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w; c.height = h; g.setTransform(m.k, 0, 0, m.k, m.x - x, m.y - y); return [c, g]; };
+    const [c, g] = feuille(); drawStroke(g, q.t === 'pot' ? { ...q, w: 0 } : q); for (const e of q.z || []) drawStroke(g, e);
+    if (!franc(q)) {
+      const [d, e] = feuille(); e.lineWidth = 2 * reach(s) + 2 / m.k; e.lineCap = e.lineJoin = 'round'; remplis(e, { ...s, g: 0 }); e.stroke();
+      if (s.p.length) { e.beginPath(); for (let i = 0; i < s.p.length; i += 2) e.lineTo(s.p[i], s.p[i + 1]); e.stroke(); }
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(d, 0, 0); d.width = 0;
+    }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(c, x, y); ctx.restore(); c.width = 0;
+  }
+  // Le contour d'une forme suit la main : s'il se recoupe, il reste plein. Les autres remplissages (pot de peinture) ont de vrais trous.
+  const regle = s => s.g === undefined && s.t === 'pot' ? 'evenodd' : 'nonzero';
+  function remplis(ctx, s) {
+    ctx.beginPath();
+    for (const p of s.r) { ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); ctx.closePath(); }
+    ctx.fill(regle(s));
   }
 
   // La partie du canvas touchée par un trait, en cases de c pixels.
@@ -580,17 +863,44 @@
   }
 
   const horsChamp = (s, m, W, H) => { const b = box(s); return b.x1 * m.k + m.x < 0 || b.y1 * m.k + m.y < 0 || b.x0 * m.k + m.x > W || b.y0 * m.k + m.y > H; };
-  // Repeint une couche : 'ink' (coloriage) ou 'lines' (traits guidés).
-  function paint(ctx, drawing, m, which) {
-    const W = ctx.canvas.width, H = ctx.canvas.height, ink = which !== 'lines';
-    ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.setTransform(m.k, 0, 0, m.k, m.x, m.y);
-    let vide = true;
-    for (const s of drawing.visible()) {
-      const gomme = s.t === 'gomme';
-      if (gomme ? vide || !(ink || s.l) : ink === (s.g !== undefined)) continue;
-      if (!horsChamp(s, m, W, H)) { drawStroke(ctx, s); vide = false; }
+  // Une couche peinte pas à pas dans son propre canvas : les n premiers pas d'une liste, pour une vue. Elle ne repart de zéro que si la vue ou le passé change.
+  // Un calque posé sur un autre et gommé se peint d'abord à part (isole) : sa gomme ne doit rien enlever dessous.
+  class Pile {
+    n = 0; ms = 0;
+    // depuis : une pile plus courte de la même liste, d'où partir. Rend faux si l'heure fin est passée avant la fin.
+    avance(list, n, to, fin = Infinity, depuis) {
+      const key = [to.k, to.x, to.y, to.W, to.H].join(), c = this.canvas ||= document.createElement('canvas');
+      if (this.key !== key || this.n > list.length || (this.n && this.pas !== list[this.n - 1]) || (this.mixte && this.liste !== list)) {
+        if (c.width !== to.W || c.height !== to.H) { c.width = to.W; c.height = to.H; }
+        const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, to.W, to.H);
+        const gommes = new Set(list.filter(s => s.t === 'gomme').map(s => s.k || 0)); this.mixte = !!list.length && (list[0].k || 0) !== (list.at(-1).k || 0);
+        Object.assign(this, { key, n: 0, ms: 0, neuf: true, part: null, liste: list, isole: this.mixte ? gommes : null }); if (!this.mixte && depuis?.key === key) { g.drawImage(depuis.canvas, 0, 0); this.n = depuis.n; this.pas = depuis.pas; }
+      }
+      if (this.n >= n) return true;
+      const t = performance.now(); let u = t, g = null, ou = -1;
+      do {                                                 // au moins un trait par tranche, même en retard : on finit toujours
+        const s = this.pas = list[this.n++], k = s.k || 0;
+        if (k !== ou) { ou = k; g = this.#feuille(k, to).getContext('2d'); g.setTransform(to.k, 0, 0, to.k, to.x, to.y); }
+        if (!horsChamp(s, to, to.W, to.H)) { drawStroke(g, s); u = performance.now(); }
+        if (this.part && (list[this.n]?.k || 0) !== k || this.n === list.length) this.#rends();
+      } while (this.n < n && u <= fin);
+      this.ms += u - t; return this.n >= n;
     }
+    #feuille(k, to) {
+      if (!this.isole?.has(k)) return this.canvas;
+      if (!this.part) { this.part = document.createElement('canvas'); this.part.width = to.W; this.part.height = to.H; } return this.part;
+    }
+    #rends() { if (!this.part) return; const g = this.canvas.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.part, 0, 0); this.part.width = 0; this.part = null; }
+    vide() { for (const c of [this.canvas, this.part]) if (c) c.width = c.height = 0; this.canvas = this.part = this.liste = null; this.key = ''; this.n = this.ms = 0; }
+  }
+
+  // Repeint une couche : 'sous', 'ink' (le calque actif) ou 'lines' (voir couches).
+  function paint(ctx, drawing, m, which) {
+    const W = ctx.canvas.width, H = ctx.canvas.height, list = drawing.couches[which];
+    ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
+    if (which !== 'ink' && !drawing.ancien) { if (list.length) { const p = new Pile; p.avance(list, list.length, { ...m, W, H }); ctx.drawImage(p.canvas, 0, 0); p.vide(); } return ctx.restore(); }
+    ctx.setTransform(m.k, 0, 0, m.k, m.x, m.y); let vide = true;
+    for (const s of list) if (!(s.t === 'gomme' && vide) && !horsChamp(s, m, W, H)) { drawStroke(ctx, s); vide = false; }
     ctx.restore();
   }
 
@@ -621,8 +931,8 @@
   const union = (a, b) => { if (!a || !b) return a || b; const x = min(a.x, b.x), y = min(a.y, b.y); return { x, y, w: max(a.x + a.w, b.x + b.w) - x, h: max(a.y + a.h, b.y + b.h) - y }; };
 
   // Le trait en cours. Les parties stables s'ajoutent une fois pour toutes ; seul le bout provisoire est refait, dans son petit rectangle.
-  function createLive({ ink, lines, live }) {
-    let s, m, b, C, saisie, raf = 0, faits, F, teinte, dernier, css, bec, copie, copier, dessus, pret;
+  function createLive({ sous, ink, lines, live }) {
+    let s, m, deux, b, C, saisie, raf = 0, faits, F, teinte, dernier, css, bec, copie, copier, attire, pret;
     const tuiles = new Tuiles(), g2 = cv => { const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; return g; };
     const cadre = (T, r) => {      // rectangle en pixels entiers autour d'échantillons, dans le canvas
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const a of T) { x0 = min(x0, a.x); x1 = max(x1, a.x); y0 = min(y0, a.y); y1 = max(y1, a.y); }
@@ -630,16 +940,17 @@
       return { x: X, y: Y, w: clamp(ceil((x1 + r) * m.k + m.x) + 2, 0, live.width) - X, h: clamp(ceil((y1 + r) * m.k + m.y) + 2, 0, live.height) - Y };
     };
 
-    // force : le lissage, de 0 à 1. loupe : le trait sera montré par peek(). La gomme garde alors une copie de ce qu'elle va effacer. haut : le trait passe au-dessus de lines.
-    function begin(step, vue, { loupe, haut, force } = {}) {
-      if (s) cancel();
-      s = step; m = { ...vue }; b = rendu(s); pret = null; dessus = !!haut;
+    // force : le lissage, de 0 à 1. loupe : le trait sera montré par peek(). La gomme garde alors une copie de ce qu'elle va effacer.
+    // aimant : (x, y) => [x, y], le point attiré vers la ligne à suivre (voir aimant). lignes : la gomme efface aussi dans lines.
+    function begin(step, vue, { loupe, force, aimant, lignes } = {}) {
+      if (s) cancel(); deux = !!lignes;
+      s = step; m = { ...vue }; b = rendu(s); pret = null; attire = aimant;
       css = m.k * (live.clientWidth || live.width) / live.width;      // px CSS par unité
       saisie = Saisie(s, css, force); faits = 0; C = courbe(s, m.k);
       dernier = bec = null; tuiles.reset(); copier = !!loupe && s.t === 'gomme';
       if (copier) {
         copie ||= document.createElement('canvas'); if (copie.width !== ink.width || copie.height !== ink.height) { copie.width = ink.width; copie.height = ink.height; }
-        const g = g2(copie); g.clearRect(0, 0, copie.width, copie.height); g.drawImage(ink, 0, 0); if (s.l) g.drawImage(lines, 0, 0);
+        const g = g2(copie); g.clearRect(0, 0, copie.width, copie.height); g.drawImage(ink, 0, 0); if (deux) g.drawImage(lines, 0, 0);
       }
       if (s.t !== 'gomme') { net(); live.style.opacity = (s.o ?? 1) * (b.a || 1); }
       if (b.champ) {
@@ -652,7 +963,7 @@
 
     function extend(points) {
       if (!s) return;
-      for (const pt of points) saisie.prend(pt);
+      for (const pt of points) { const q = attire?.(pt.x, pt.y); saisie.prend(q ? { ...pt, x: q[0], y: q[1] } : pt); }
       plan();
     }
 
@@ -667,7 +978,7 @@
     // La gomme ne peut pas revenir en arrière : elle suit le trait filtré jusqu'au doigt, mais pas sa position brute, et repasse sur le bout provisoire.
     function efface() {
       const S = C.out.slice(faits).concat(C.tail(s.p.length / 2)); if (S.length < 2 && C.out.length > 1) return;
-      for (const cv of s.l ? [ink, lines] : [ink]) {
+      for (const cv of deux ? [ink, lines] : [ink]) {
         const g = g2(cv); g.save(); g.setTransform(m.k, 0, 0, m.k, m.x, m.y); g.globalCompositeOperation = 'destination-out'; g.fillStyle = g.strokeStyle = '#000';
         plein(g, s, S, 0, S.length - 1); g.restore();
       }
@@ -694,7 +1005,7 @@
     function acheve(bout) { recule(); const L = C.out.slice(faits).concat(bout); F.trace(L, 0, L.length - 1, m, s.w / 2 * (b.r || 1)); }
     // Pose dans ctx le trait que end() vient de rendre, comme le ferait drawStroke, sans tout recalculer.
     function pose(ctx, step) {
-      ctx.setTransform(m.k, 0, 0, m.k, m.x, m.y); if (pret !== step) return drawStroke(ctx, step);
+      ctx.setTransform(m.k, 0, 0, m.k, m.x, m.y); if (pret !== step || step.r) return drawStroke(ctx, step);
       const z = zone(ctx, step, m, F.c); if (z.w <= 0 || z.h <= 0) return;
       ctx.save(); ctx.globalAlpha *= (step.o ?? 1) * (b.a || 1); etale(ctx, F, teinte, m, [z.x, z.y, z.x + z.w, z.y + z.h]); ctx.restore();
     }
@@ -724,19 +1035,20 @@
 
     // Pour la loupe : ce qu'on voit dans le carré de côté w à partir de (x, y), en pixels entiers du canvas, agrandi z fois dans g (repère neutre).
     // Le canvas du trait en cours n'est jamais relu (le navigateur le recopierait en entier) : on repart des tuiles et du bout.
-    function peek(g, x, y, w, z) {
+    // entre : peint ce qui se trouve entre le dessin et le trait en cours (le modèle).
+    function peek(g, x, y, w, z, entre) {
       const X = clamp(x, 0, live.width), Y = clamp(y, 0, live.height), W = clamp(x + w, 0, live.width) - X, H = clamp(y + w, 0, live.height) - Y; if (W <= 0 || H <= 0) return;
       const pose = (g, cv) => g.drawImage(cv, X, Y, W, H, (X - x) * z, (Y - y) * z, W * z, H * z), N = ceil(w * z);
       const feuille = draw => {      // un petit calque, pour que le trait reste transparent d'un seul tenant
         const c = tampon(N, N), q = c.getContext('2d'); q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, N, N); q.beginPath(); q.rect(0, 0, N, N); q.clip(); draw(q); q.restore(); g.drawImage(c, 0, 0, N, N, 0, 0, N, N);
       };
       const tuile = q => { q.setTransform(z, 0, 0, z, -x * z, -y * z); tuiles.pose(q, { x: X, y: Y, w: W, h: H }); };
+      if (sous?.width > 1) pose(g, sous);
       if (copier && s) {
         feuille(q => { pose(q, copie); q.globalCompositeOperation = 'destination-out'; tuile(q); });
-        if (!s.l) pose(g, lines);
-        return;
+        entre?.(); if (!deux && lines.width > 1) pose(g, lines); return;
       }
-      pose(g, ink); if (dessus) pose(g, lines);
+      pose(g, ink); entre?.();
       if (s && s.t !== 'gomme') {
         g.save(); g.globalAlpha = (s.o ?? 1) * (b.a || 1);
         if (b.champ) {
@@ -749,7 +1061,7 @@
         });
         g.restore();
       }
-      if (!dessus) pose(g, lines);
+      if (lines.width > 1) pose(g, lines);
     }
 
     function stop() { cancelAnimationFrame(raf); raf = 0; if (s && s.t !== 'gomme') { net(); live.style.opacity = ''; } s = null; dernier = null; }
@@ -788,6 +1100,6 @@
 
   const stars = n => n >= 85 ? 3 : n >= 65 ? 2 : 1;
 
-  const api = { couverture, suit, FAIT, stars, resample, Drawing, drawStroke, extendStroke, fit, BRUSHES, paint, horsChamp, box, createLive, Saisie, Courbe, arcenciel };
+  const api = { couverture, contour, aimant, suit, FAIT, regle, contient, stars, resample, Drawing, drawStroke, extendStroke, fit, BRUSHES, paint, Pile, allege, horsChamp, box, createLive, Saisie, Courbe, arcenciel };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);

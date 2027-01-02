@@ -17,7 +17,7 @@
     cadre(rect, W, H, { top = 0, right = 0, bottom = 0, left = 0 } = {}) {
       const w = Math.max(1, W - left - right), h = Math.max(1, H - top - bottom), cx = left + w / 2, cy = top + h / 2;
       const k = Math.min(w / rect.w, h / rect.h);
-      return { W, H, cx, cy, home: { k, x: cx - (rect.x + rect.w / 2) * k, y: cy - (rect.y + rect.h / 2) * k } };
+      return { W, H, cx, cy, w, h, home: { k, x: cx - (rect.x + rect.w / 2) * k, y: cy - (rect.y + rect.h / 2) * k } };
     },
     echelle: (k, c) => entre(MIN * c.home.k, k, MAX * c.home.k),
     // Le centre de la zone libre reste sur la feuille, c'est-à-dire sur tout ce que l'accueil montre.
@@ -40,6 +40,12 @@
     // Après un changement d'écran : même point de page au centre, même zoom relatif.
     suivre(v, c, neuf) {
       const p = calc.page(v, c.cx, c.cy); return calc.ancre(p, v.k / c.home.k * neuf.home.k, neuf.cx, neuf.cy, neuf);
+    },
+    // La vue la plus proche de v où le rectangle de page r se voit en entier dans la zone libre, à m px de ses bords : le même zoom s'il y tient, sinon juste assez réduit.
+    montre(v, r, c, m = 0) {
+      const w = Math.max(1, c.w - 2 * m), h = Math.max(1, c.h - 2 * m), k = Math.min(v.k, w / r.w, h / r.h), p = calc.page(v, c.cx, c.cy), x = c.cx - p.x * k, y = c.cy - p.y * k;
+      const cale = (o, a, l, c0, z) => o + Math.max(0, c0 - z / 2 - (o + a * k)) - Math.max(0, o + (a + l) * k - c0 - z / 2);
+      return k === v.k && cale(v.x, r.x, r.w, c.cx, w) === v.x && cale(v.y, r.y, r.h, c.cy, h) === v.y ? v : calc.borne({ k, x: cale(x, r.x, r.w, c.cx, w), y: cale(y, r.y, r.h, c.cy, h) }, c);
     },
     chez: (v, c) => Math.abs(v.k / c.home.k - 1) < 1e-3 && ecart(v, c.home) < 0.5,
     proche: (v, c) => Math.abs(v.k / c.home.k - 1) < AIMANT,
@@ -69,12 +75,12 @@
       const but = anim?.but; geler();
       if (but || bouge) dit(but || v, false);
     }
-    function aller(but, anime) {
+    function aller(but, anime, duree = 200) {
       geler();
       if (!anime || env.calme()) return dit(but, false);
       const de = v; let t0 = null; anim = { but };
       const pas = t => {
-        t0 ??= t; const s = Math.min(1, (t - t0) / 200);
+        t0 ??= t; const s = Math.min(1, (t - t0) / duree);
         if (s === 1) return fixer();
         anim.id = env.raf(pas); dit(calc.mixe(de, but, 1 - (1 - s) ** 3), true);
       };
@@ -177,13 +183,16 @@
       get occupe() { return !!trait() || !!prise; },
       get vide() { return !pts.size; },
 
-      setHome(rect, W, H, insets) {
+      // anime : la vue rejoint son nouveau cadrage en douceur.
+      setHome(rect, W, H, insets, anime) {
         const neuf = calc.cadre(rect, W, H, insets);
         if (pret && ['W', 'H', 'cx', 'cy'].every(i => neuf[i] === c[i]) && ['k', 'x', 'y'].every(i => neuf.home[i] === c.home[i])) return;
         if (pret) { api.interrompre(); fixer(); }
         const w = !pret || calc.chez(v, c) ? { ...neuf.home } : calc.suivre(v, c, neuf);
-        c = neuf; pret = true; dit(w, false);
+        anime &&= pret; c = neuf; pret = true; aller(w, anime, 350);
       },
+      // Fait voir un rectangle de la page, en bougeant le moins possible.
+      montre(rect, marge) { if (api.occupe) return; fixer(); const w = calc.montre(v, rect, c, marge); if (w !== v) aller(w, true, 350); return { ...w }; },
       reset(anime) {
         if (api.occupe) api.interrompre();
         fixer(); if (!calc.chez(v, c)) aller({ ...c.home }, anime);
@@ -274,7 +283,8 @@
     });
 
     return {
-      setHome(rect, insets) { boite = mesure(); calmer(); n.setHome(rect, boite.w, boite.h, insets); },
+      setHome(rect, insets, anime) { boite = mesure(); calmer(); n.setHome(rect, boite.w, boite.h, insets, anime); },
+      montre(rect, marge) { calmer(); return n.montre(rect, marge) || n.v; },
       reset(anime) { calmer(); n.reset(anime); },
       zoomAt(f, x, y) { calmer(); n.zoomAt(f, x, y); },
       get v() { return n.v; }, get zoom() { return n.zoom; }, get home() { return n.home; },

@@ -1,0 +1,118 @@
+/* L'accueil, à l'horizontale. À charger après style.css (et recompenses.css), dont viennent la table, l'encre et le titre.
+   --p : le papier de couleur d'une carte. --t : l'encre qui s'y lit. */
+#home.accueil{--col:92px;--marge:18px;--jeu:14px;--tete:58px;--c:4;--c3:3;--bande:rgba(255,255,255,.34);--etiquette:#ffc3d4;
+  display:flex;max-width:none;min-height:100vh;min-height:100dvh;padding:0;background:var(--table)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #home.accueil{--bande:rgba(255,255,255,.07);--etiquette:#6d1d41}}
+:root[data-theme=dark] #home.accueil{--bande:rgba(255,255,255,.07);--etiquette:#6d1d41}
+html:root #home.acc-noir.accueil{--bande:rgba(255,255,255,.09);--table:#1b2150;--etiquette:#39479a;--ink:#fff3c9;color:var(--ink)}
+.accueil button{border-radius:0}.accueil button:focus-visible{outline-color:var(--ink)}.acc-contenu button{scroll-margin:calc(var(--tete) + 8px) 0 16px}.accueil button:active{background:none}
+.acc-cache{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* La colonne : un voile de papier calque, et des ronds découpés */
+.acc-colonne{position:sticky;z-index:3;top:0;flex:none;align-self:flex-start;display:flex;flex-direction:column;justify-content:space-evenly;width:calc(var(--col) + env(safe-area-inset-left));height:100vh;height:100dvh;padding:4px 6px calc(env(safe-area-inset-bottom)*.5 + 4px) env(safe-area-inset-left);isolation:isolate;color:var(--ink)}
+.acc-colonne::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--bande);clip-path:polygon(0 0,calc(100% - 2px) 0,100% 31%,calc(100% - 6px) 58%,calc(100% - 1px) 100%,0 100%)}
+.accueil .acc-colonne button{display:grid;justify-items:center;align-content:center;gap:3px;width:100%;min-height:68px;padding:0;color:inherit;text-align:center;font-size:12.5px;font-weight:600;line-height:1.2}
+.acc-rond{display:grid;place-items:center;width:52px;height:52px;background:#ffdbe6;border-radius:49% 51% 47% 53%/52% 48% 54% 46%;transition:transform .12s}
+.acc-colonne [aria-current]{font-weight:800}.acc-colonne [aria-current] .acc-rond{background:#ffd23f}
+.acc-rond svg{width:34px;height:34px;stroke:none}.acc-rond text{font-size:16px;font-weight:700;fill:#4a0a24;text-anchor:middle}
+.accueil .acc-colonne .acc-rond canvas{width:36px;height:36px;aspect-ratio:1;border-radius:2px;background:#fff;transform:rotate(-4deg)}
+.acc-colonne button:active .acc-rond{transform:scale(.9) rotate(-6deg)}
+
+/* Le titre et les étiquettes restent en haut ; les cartes passent dessous */
+.acc-page{flex:1;display:flex;flex-direction:column}
+.accueil header{position:sticky;z-index:2;top:0;display:flex;align-items:center;gap:16px;height:var(--tete);margin:0;padding-left:var(--marge);isolation:isolate}
+.accueil header::before{content:"";position:absolute;inset:0 0 -5px;z-index:-1;background:var(--table);clip-path:polygon(0 0,100% 0,100% calc(100% - 4px),71% 100%,38% calc(100% - 5px),0 calc(100% - 1px))}
+.accueil h1{flex:none;width:112px;margin:0 0 0 -3px}.accueil h1 svg{overflow:visible}
+.accueil:not(.acc-arrive) .full{animation:none}
+.acc-etiquettes{flex:1;display:flex;gap:8px;overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding:5px calc(max(var(--marge),env(safe-area-inset-right)) + 20px) 5px 6px;
+  -webkit-mask:linear-gradient(90deg,#0000,#000 8px calc(100% - 44px),#0000);mask:linear-gradient(90deg,#0000,#000 8px calc(100% - 44px),#0000)}
+.acc-etiquettes::-webkit-scrollbar{display:none}
+.accueil .acc-etiquette{position:relative;isolation:isolate;flex:none;display:flex;align-items:center;gap:7px;padding:0 14px;font-size:16px;font-weight:700;white-space:nowrap}
+.acc-etiquette::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--etiquette);clip-path:polygon(0 2px,100% 0,calc(100% - 3px) 100%,2px calc(100% - 2px))}
+.acc-etiquette:nth-child(even)::before{clip-path:polygon(3px 0,calc(100% - 2px) 3px,100% calc(100% - 1px),0 100%)}
+.acc-etiquette[aria-pressed=true]{color:var(--table)}.acc-etiquette[aria-pressed=true]::before{background:var(--ink)}
+.acc-etiquette:active{transform:scale(.95)}
+.accueil .acc-etiquette :is(canvas,.acc-lune){width:32px;height:32px;stroke:none;margin-left:-4px}.accueil .acc-etiquette .acc-lune{width:28px;height:28px}
+.accueil .acc-crayons{width:auto;height:24px;stroke:none;transform:rotate(10deg)}
+
+/* Les cartes : l'illustration découpée sur son papier */
+.acc-contenu{flex:1;display:flex;flex-direction:column}
+.acc-contenu section{position:relative;padding:8px max(var(--marge),env(safe-area-inset-right)) 12px var(--marge)}
+.acc-contenu section:last-child{flex:1;padding-bottom:calc(env(safe-area-inset-bottom) + 24px)}
+.acc-contenu h2:not(.acc-cache){display:flex;align-items:center;gap:10px;font-size:22px;line-height:2}
+.acc-grille{display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));gap:16px var(--jeu)}
+.acc-n3 .acc-grille,.acc-nuit .acc-grille{--c:var(--c3)}
+.acc-contenu .sheet{display:flex;flex-direction:column;padding:0;text-align:left;color:inherit}
+.acc-papier{position:relative;isolation:isolate;display:grid;place-items:center;width:100%;aspect-ratio:1}
+.acc-papier::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--p);clip-path:polygon(0 3px,100% 0,calc(100% - 3px) 100%,2px calc(100% - 4px))}
+.sheet:nth-child(3n+2) .acc-papier::before{clip-path:polygon(3px 0,calc(100% - 2px) 4px,100% calc(100% - 3px),0 100%)}
+.sheet:nth-child(3n) .acc-papier::before{clip-path:polygon(0 0,calc(100% - 4px) 2px,100% 100%,4px calc(100% - 2px))}
+.acc-vue{position:relative;display:block;width:94%;aspect-ratio:1;transition:transform .12s}
+.accueil .acc-large{grid-column-end:span 2}.acc-large .acc-papier{aspect-ratio:auto;flex:1;container-type:size}.acc-large .acc-vue{width:96cqh}
+.acc-large .acc-papier::after{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--p),#fff 28%);clip-path:polygon(0 72%,24% 58%,47% 69%,73% 52%,calc(100% - 1px) 64%,calc(100% - 3px) 100%,2px calc(100% - 4px))}
+.sheet.acc-large .acc-papier::before{clip-path:polygon(0 3px,100% 0,calc(100% - 3px) 100%,2px calc(100% - 4px))}
+.acc-large:nth-child(even) .acc-papier::after{clip-path:polygon(0 55%,19% 64%,52% 49%,76% 66%,calc(100% - 1px) 57%,calc(100% - 3px) 100%,2px calc(100% - 4px))}
+.accueil .sheet canvas{display:block;width:100%;height:100%;aspect-ratio:auto;border-radius:0;background:none;transform:none}
+.accueil .acc-dessin canvas{width:88%;height:88%;margin:6%;background:#fff;transform:rotate(-2.5deg)}.accueil .acc-dessin:nth-child(even) canvas{transform:rotate(2deg)}
+.accueil .sheet:active .acc-vue{transform:scale(.93) rotate(-2deg)}
+.accueil .sheet b{margin:7px 0 0;font-size:16px;font-weight:700;line-height:1.25;text-wrap:balance}
+.acc-info{display:flex;align-items:center;gap:8px;min-height:20px;font-size:14px;line-height:20px;white-space:nowrap}
+.accueil .sheet small{font-size:14px;min-height:0}.accueil .sheet small:empty{display:none}
+/* Les étoiles, collées au bas du dessin comme des gommettes */
+.acc-etoiles{position:absolute;right:0;bottom:-3%;display:flex;transform:rotate(-3deg)}.accueil .acc-etoiles .star{width:25px;height:25px;margin-left:-3px;fill:#fff;stroke:#4a0a24}.accueil .acc-etoiles .star.on{fill:#ffc914}
+/* Les pointillés deviennent un trait plein, comme dans le jeu */
+.acc-ligne{flex:1;display:block;position:relative;height:6px;background:radial-gradient(circle,currentColor 1.7px,#0000 2.1px) 0 0/9px 6px}
+.acc-ligne i{display:block;height:100%;min-width:6px;background:currentColor;border-radius:3px}
+
+/* La première carte */
+.accueil .acc-vedette{position:relative;isolation:isolate;grid-column-end:span 2;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;padding:8px 10px 8px 8px;color:var(--t);text-align:left;container-type:size;min-height:170px}
+.acc-vedette::before{content:"";position:absolute;inset:0;z-index:-2;background:var(--p);clip-path:polygon(0 4px,46% 0,100% 5px,calc(100% - 4px) 100%,52% calc(100% - 4px),3px 100%)}
+.acc-scene{position:relative;width:min(43cqw,94cqh);aspect-ratio:1}
+.accueil .acc-fond{position:absolute;z-index:-1;inset:-1%;width:102%;height:102%;stroke:none;fill:color-mix(in srgb,var(--p),#fff 30%)}
+.accueil .acc-image{position:absolute;inset:0;display:block;width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.accueil :is(canvas.acc-image,.acc-vierge){inset:6%;width:88%;height:88%;background:#fff;transform:rotate(-2deg)}
+.acc-texte{display:grid;gap:4px}
+.acc-texte b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding-left:2px;font:400 clamp(17px,6.6cqw,38px)/1.55 Playwrite,cursive}.acc-texte>span{white-space:nowrap;font-size:clamp(15px,4.4cqw,20px);font-weight:600}
+.acc-texte .acc-ligne{height:8px;margin:4px 0;background-size:12px 8px}.acc-texte .acc-ligne i{border-radius:4px}
+/* Le gros crayon : l'action principale */
+.acc-crayon{--h:clamp(46px,15cqw,68px);--pointe:calc(var(--h)*.62);display:block;height:var(--h);margin-top:6px;padding:4px 8px 4px 4px;background:#fff;border-radius:10px 0 0 10px;clip-path:polygon(0 0,calc(100% - var(--pointe)) 0,100% 50%,calc(100% - var(--pointe)) 100%,0 100%);transition:transform .15s}
+.acc-crayon>span{--q:calc(var(--pointe) - 5px);display:block;position:relative;height:100%;background:linear-gradient(90deg,#0000 calc(100% - var(--q)*.38),#1d43d8 0) #f3d3a4;border-radius:7px 0 0 7px;clip-path:polygon(0 0,calc(100% - var(--q)) 0,100% 50%,calc(100% - var(--q)) 100%,0 100%)}
+.acc-crayon>span>span{position:absolute;inset:0 calc(var(--q) - 7px) 0 0;display:grid;place-items:center;padding-left:12px;color:#fff;font-size:clamp(15px,5.1cqw,23px);font-weight:700;
+  background:linear-gradient(#3e62ec 27%,#1d43d8 0 73%,#1634ac 0);clip-path:polygon(0 0,calc(100% - 7px) 0,100% 14%,calc(100% - 7px) 27%,100% 50%,calc(100% - 7px) 73%,100% 86%,calc(100% - 7px) 100%,0 100%)}
+.acc-crayon>span::after{content:"";position:absolute;inset:0 auto 0 0;width:15px;background:linear-gradient(90deg,#ff8fb0 9px,#ffd685 0 11px,#d9a441 0 13px,#ffd685 0)}
+.acc-vedette:active .acc-crayon{transform:translateX(6px)}
+@container (max-width:280px){.acc-scene{width:38cqw}.acc-crayon>span>span{padding-left:10px}.acc-crayon>span::after{width:11px;background:linear-gradient(90deg,#ff8fb0 7px,#d9a441 0)}}
+
+/* Expert : la nuit tombe sur la table */
+.acc-nuit{--ink:#fff3c9;margin-top:40px;background:#1b2150;color:#fff3c9}
+.acc-noir .acc-nuit{margin-top:0}
+.acc-bord{position:absolute;bottom:calc(100% - 1px);left:0;width:100%;height:36px}
+.acc-ciel{position:absolute;top:-10px;right:max(var(--marge),env(safe-area-inset-right));width:130px}
+.acc-contenu .acc-nuit h2{font-size:28px}.acc-noir .acc-nuit h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.acc-tableau .acc-papier::before{content:none}.accueil .acc-tableau:not(.acc-dessin) .acc-vue{width:100%}
+.acc-tableau.acc-dessin .acc-papier{background:#39479a}
+.accueil .acc-importer{display:flex;align-items:center;justify-content:center;gap:16px;min-height:104px;padding:12px;text-align:left;border:2px dashed #8f9be0}
+.accueil .acc-importer svg{flex:none;width:92px;height:80px;stroke:none;transform:rotate(-4deg);transition:transform .12s}
+.acc-importer b{display:block;font-size:18px;line-height:1.3}.acc-importer span span{font-size:15px}
+.accueil .acc-importer:active svg{transform:rotate(3deg) scale(.95)}
+.accueil .acc-importer[style*="span 1"]{flex-direction:column;text-align:center;gap:8px}
+.accueil #install{margin:20px 0 0;padding:0;border:0;font-size:15px}
+
+/* Petit téléphone : trois cartes par rangée */
+@media(max-width:599px){#home.accueil{--c:3;--c3:2;--col:88px;--marge:12px;--jeu:12px;--tete:54px}.accueil h1{width:92px}.accueil header{gap:8px}}
+@media(max-height:340px){.accueil .acc-colonne button{min-height:0}.acc-rond{width:46px;height:46px}.acc-rond svg{width:30px;height:30px}}
+/* Tablette : le titre prend sa propre ligne */
+@media(min-width:700px) and (min-height:600px){
+  #home.accueil{--col:124px;--marge:32px;--jeu:24px;--tete:164px}
+  .accueil header{flex-wrap:wrap;gap:0;align-content:center;top:-92px;padding-top:env(safe-area-inset-top)}.accueil h1{width:180px;margin-right:100%}
+  .acc-etiquettes{margin-left:-6px}.accueil .acc-etiquette{font-size:18px;min-height:48px;padding:0 17px}
+  .acc-colonne{justify-content:flex-start;gap:26px;padding-top:calc(env(safe-area-inset-top) + 30px)}.accueil .acc-colonne button{font-size:15px;gap:6px}.acc-rond{width:78px;height:78px}.acc-rond svg{width:52px;height:52px}.accueil .acc-colonne .acc-rond canvas{width:54px;height:54px}
+  .acc-grille{gap:26px var(--jeu)}.acc-contenu h2:not(.acc-cache){font-size:30px}.acc-contenu .acc-nuit h2{font-size:38px}.acc-ciel{width:200px}
+  .accueil .sheet b{font-size:18px}.acc-info,.accueil .sheet small{font-size:16px}.accueil .acc-etoiles .star{width:38px;height:38px}}
+@media(min-width:700px) and (orientation:portrait){#home.accueil{--c:3;--c3:2;--col:112px;--marge:24px;--jeu:20px}}
+@media(hover:hover) and (pointer:fine){.acc-etiquettes{scrollbar-width:thin;scrollbar-color:currentColor #0000}}
+
+/* À l'ouverture, les formes de la première carte se posent l'une sur l'autre */
+.acc-arrive svg.acc-image path{animation:acc-pose .3s var(--d) ease-out both}
+@keyframes acc-pose{from{opacity:0;transform:translateY(-5px)}40%{opacity:1}to{transform:none}}
+@media(prefers-reduced-motion:reduce){.acc-arrive svg.acc-image path{animation:none}.accueil :is(.acc-vue,.acc-crayon,.acc-rond,svg){transition:none}}

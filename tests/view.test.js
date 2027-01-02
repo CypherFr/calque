@@ -176,3 +176,12 @@ test('un doigt déjà posé à côté de la feuille compte pour le zoom, sans an
   assert.equal(b.fin(), ''); assert.ok(b.n.zoom > 1.5, b.n.zoom);
   const c = banc(); c.n.down({ ...e, t: 10000 }, true); c.at(40).down(2, 200, 500).at(40).up(2, 200, 500).up(1, 200, 720); assert.equal(c.fin(), '');
 });
+test('montrer un rectangle : rien s’il se voit, sinon un déplacement, et un zoom réduit juste assez', () => {
+  const c = calc.cadre(RECT, W, H, { left: 60, top: 20 }), v = { k: 1.2, x: -200, y: -300 }, tient = (w, r, m) => { const x = r.x * w.k + w.x, y = r.y * w.k + w.y; assert.ok(x >= 60 + m - 1e-6 && y >= 20 + m - 1e-6 && x + r.w * w.k <= W - m + 1e-6 && y + r.h * w.k <= H - m + 1e-6, JSON.stringify(w)); };
+  assert.equal(calc.montre(v, { x: 300, y: 400, w: 50, h: 50 }, c, 8), v);
+  const a = calc.montre(v, { x: 700, y: 400, w: 50, h: 50 }, c, 8); assert.equal(a.k, 1.2); pres(a, { y: -300 }); tient(a, { x: 700, y: 400, w: 50, h: 50 }, 8);
+  const r = { x: 100, y: 200, w: 500, h: 100 }, b = calc.montre(v, r, c, 8); assert.ok(b.k < 1.2 && b.k > .6); tient(b, r, 8);
+});
+test('un nouveau cadrage peut se faire en douceur', () => {
+  const b = banc({ calme: false }), k = b.n.v.k; b.vues.length = 0; b.n.setHome(RECT, W, H, { bottom: 200 }, true); assert.equal(b.n.v.k, k); assert.ok(b.images() > 10); assert.ok(b.n.home); assert.ok(b.vues[3].moving && !b.vues.at(-1).moving);
+});

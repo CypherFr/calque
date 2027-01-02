@@ -1,0 +1,122 @@
+// Les sons : tout est fabriqué ici, sans aucun fichier. Ne connaît ni le dessin ni les gestes.
+//   const sons = Sons.create({ actif: prefs.sons });       il s'éveille seul au premier toucher et se tait en arrière-plan
+//   sons.trace(Sons.allure(px, ms), pinceau)               à chaque mouvement du doigt ; « gomme » est un pinceau comme un autre
+//   sons.silence()                                         au lever du doigt, et quand le trait est abandonné
+//   sons.forme(rang, total)                                une forme vient d'être remplie : la rang-ième (à partir de 0) sur total
+//   sons.fini(etoiles), sons.clic()                        la mélodie de fin ; un petit toc de bouton
+//   sons.actif = false                                     coupe tout, tout de suite
+// Aucune méthode ne lève d'erreur : sans Web Audio, le jeu est simplement muet.
+(function (root) {
+  // Cinq notes qui vont toujours bien ensemble (sol pentatonique), sur deux octaves.
+  const GAMME = [392, 440, 493.88, 587.33, 659.26, 783.99, 880, 987.77, 1174.66, 1318.51, 1567.98];
+  const MELODIES = [[0, 3], [3, 5], [0, 3, 5], [0, 2, 3, 5, 7]];       // rangs dans la gamme, selon les étoiles
+  const ACCORD = [5, 7, 8];
+  // Le frottement de chaque pinceau : hauteur du souffle (Hz), largeur du filtre, niveau, part de grain.
+  const FROTTE = {
+    crayon: [2500, .7, .85, 1], stylo: [2100, .8, .7, .55], plume: [2900, 1, .8, .8], feutre: [1300, .8, .9, .35], surligneur: [1100, .8, .9, .3],
+    pastel: [1500, .6, .95, 1], pinceau: [900, .6, .9, .25], aquarelle: [700, .6, .9, .1], aerographe: [3200, .5, .45, 0], gomme: [600, .7, 1.3, .7]
+  };
+  const DOUX = .18;                                  // niveau du frottement à pleine vitesse
+  const borne = v => Math.max(0, Math.min(1, +v || 0));
+  // La vitesse 0..1 d'un doigt qui a fait px pixels d'écran en ms millisecondes.
+  const allure = (px, ms) => borne(px / Math.max(ms, 4) / .9);
+  // La note de la rang-ième forme sur total : elle monte toujours, et reste dans la gamme quel que soit le modèle.
+  const degre = (rang, total) => Math.max(0, Math.min(GAMME.length - 1, total > GAMME.length ? Math.round(rang / (total - 1) * (GAMME.length - 1)) : rang));
+
+  // Trois secondes de souffle qui bouclent, l'un lisse, l'autre haché par le grain du papier.
+  function souffle(ctx, grain) {
+    const n = 3 * ctx.sampleRate | 0, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0), pas = Math.round(ctx.sampleRate / 190), N = Math.ceil(n / pas);
+    const bosses = Array.from({ length: N }, () => Math.random() ** 2 * 1.9);
+    for (let i = 0; i < n; i++) { const k = i / pas | 0, t = i / pas - k, e = bosses[k] + (bosses[(k + 1) % N] - bosses[k]) * t; d[i] = (Math.random() * 2 - 1) * (grain ? e : 1) * .6; }
+    return b;
+  }
+
+  // contexte : pour les tests.
+  function create({ actif = true, contexte = () => new AudioContext({ latencyHint: 'interactive' }) } = {}) {
+    let ctx = null, bus = null, voix = null, lisse, grain, appel = -1e9, vu = -1, compte = 0, dernier = -1;
+
+    // Seul un vrai toucher a le droit de lancer le son sur iPhone.
+    function eveille() {
+      if (!actif || document.hidden) return;
+      try {
+        // Après un appel ou une longue pause, iOS laisse parfois un contexte qui se dit en marche mais dont l'heure n'avance plus.
+        if (ctx && ctx.state === 'running' && performance.now() - appel > 1500) { if (ctx.currentTime === vu) { ctx.close(); ctx = bus = voix = null; } else { vu = ctx.currentTime; appel = performance.now(); } }
+        if (!ctx) {
+          if (navigator.audioSession) navigator.audioSession.type = 'ambient';      // se mêle à la musique du téléphone, et respecte le bouton silencieux
+          ctx = contexte(); lisse = souffle(ctx, false); grain = souffle(ctx, true); vu = -1; dernier = -1;
+        }
+        if (ctx.state !== 'running') { appel = performance.now(); ctx.resume()?.catch(() => {}); }
+      } catch { ctx = null; }
+    }
+    function endort() { coupe(); try { ctx?.suspend()?.catch(() => {}); } catch {} }
+    // Tout ce qui sonne passe par un même fil : le couper suffit, rien ne reprend au retour.
+    function coupe() {
+      const b = bus; voix = bus = null; if (!b) return;
+      b.gain.setTargetAtTime(0, ctx.currentTime, .012); setTimeout(() => b.disconnect(), 120);
+    }
+    // Lance f(heure), si le son est en marche ou vient d'être demandé.
+    function joue(f) {
+      if (!actif || !ctx || document.hidden || (ctx.state !== 'running' && performance.now() - appel > 400)) return;
+      try { if (!bus) { bus = ctx.createGain(); bus.connect(ctx.destination); } f(ctx.currentTime); } catch {}
+    }
+    // Une lame de bois frappée doucement : un son pur, et un éclat plus aigu qui s'éteint aussitôt.
+    function note(t, f, force, duree) {
+      for (const [k, v, d] of [[1, 1, duree], [3.93, .13, duree * .22]]) {
+        const o = ctx.createOscillator(), g = ctx.createGain(), a = g.gain, haut = force * v * Math.min(1, (700 / f) ** .5);      // l'oreille trouve l'aigu plus fort
+        o.frequency.value = f * k; a.setValueAtTime(0, t); a.linearRampToValueAtTime(haut, t + .007);
+        a.exponentialRampToValueAtTime(haut * .004, t + d); a.linearRampToValueAtTime(0, t + d + .03);
+        o.connect(g).connect(bus); o.start(t); o.stop(t + d + .05);
+      }
+    }
+    function lance(pinceau, t) {
+      const [f, q, niveau, part] = FROTTE[pinceau] || FROTTE.stylo, sortie = ctx.createGain(), filtre = ctx.createBiquadFilter(), doux = ctx.createBiquadFilter(), sources = [];
+      filtre.type = 'bandpass'; filtre.Q.value = q; filtre.frequency.value = f * .8; doux.type = 'lowpass'; doux.frequency.value = Math.min(6000, f * 2.2); sortie.gain.value = 0;
+      for (const [b, k] of [[grain, part], [lisse, 1 - part]]) if (k) {
+        const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.loop = true; g.gain.value = k;
+        s.connect(g).connect(filtre); s.start(t, Math.random() * 2.9); sources.push(s);
+      }
+      filtre.connect(doux).connect(sortie).connect(bus);
+      return { pinceau, f, niveau, sortie, filtre, sources, t: -1 };
+    }
+    function silence() {
+      const v = voix; voix = null; if (!v) return;
+      try { const t = ctx.currentTime, a = v.sortie.gain; a.cancelScheduledValues(t); a.setTargetAtTime(0, t, .03); for (const s of v.sources) s.stop(t + .35); } catch {}
+    }
+
+    for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, eveille, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) endort(); else if (ctx && actif) ctx.resume()?.catch(() => {}); });
+    addEventListener('pagehide', endort);
+
+    return {
+      get actif() { return actif; },
+      set actif(v) { if (!!v === actif) return; actif = !!v; if (actif) eveille(); else endort(); },
+      trace(vitesse, pinceau) {
+        joue(t => {
+          if (voix && voix.pinceau !== pinceau) silence();
+          voix ||= lance(pinceau, t); if (voix.t >= 0 && t - voix.t < .02) return;
+          const v = borne(vitesse), a = voix.sortie.gain; voix.t = t;
+          a.cancelScheduledValues(t); a.setTargetAtTime(DOUX * voix.niveau * v ** .7, t, .035);
+          a.setTargetAtTime(0, t + .1, .06);                     // le doigt s'arrête sans se lever : plus de nouvelles, plus de bruit
+          voix.filtre.frequency.setTargetAtTime(voix.f * (.8 + .5 * v), t, .06);
+        });
+      },
+      silence,
+      forme(rang = compte, total = 0) {
+        compte = rang + 1;
+        joue(t => { if (t - dernier < .07) return; dernier = t; note(t + .01, GAMME[degre(rang, total)], .15, .7); });
+      },
+      fini(etoiles = 0) {
+        compte = 0; silence();
+        joue(t => {
+          const air = MELODIES[Math.max(0, Math.min(3, etoiles | 0))], pas = .15;
+          air.forEach((n, i) => note(t + .05 + i * pas, GAMME[n], .15, .7));
+          if (etoiles >= 3) ACCORD.forEach((n, i) => note(t + .1 + air.length * pas + i * .025, GAMME[n], .11, 1.5));
+        });
+      },
+      clic() { joue(t => note(t + .002, 330, .05, .07)); }
+    };
+  }
+
+  const api = { create, allure, degre, GAMME };
+  if (typeof module !== 'undefined') module.exports = api; else root.Sons = api;
+})(this);
