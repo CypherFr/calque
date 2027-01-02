@@ -179,7 +179,7 @@ const width = () => Hud.width(sizeKey(), size());
 // Un tableau Expert ou une image importée a de tout petits détails : la vue s'en approche toute seule, et le pinceau s'affine pour ne pas en faire des boules.
 const detaille = () => current.niveau > 3;
 // La largeur d'un pinceau pour colorier la forme i : environ celle de la forme si elle est mince, et jamais énorme.
-const larges = {}, marge = l => Math.min(CONTOUR / 2, l * .011);      // marge : de combien la couleur déborde du modèle, pour que deux formes voisines se touchent
+const larges = {}, marge = l => Math.min(CONTOUR / 2, l * .011);      // marge : de combien les formes coloriées dans les versions 8 à 12 dépassaient le modèle
 const large = i => larges[current.id + i] ??= (() => { const { pts, l } = guide(current.strokes[i]); const a = aire(pts); return .62 * Math.min(15, a / l * Math.min(3.4, 1.4 + .25 * l * l / (4 * Math.PI * a)) + 2 * marge(l)); })();      // un rond demande quelques passages ; une mèche, un seul
 // En guidé, l'épaisseur vient du modèle : un contour fin pour une forme, celle du détail pour un trait ; la réglette l'augmente ou la réduit. Rend l'épaisseur en unités du modèle.
 const CONTOUR = 1.6, TRAIT = 2.2;
@@ -409,8 +409,8 @@ function bandOf(i, d) {
   if (dessous.id !== id) { const q = f ? surface(d.guides()[i]).P : d.guides()[i].p, n = q.length / 2; dessous = { id, l: [.12, .3, .5, .7, .88].map(t => 2 * Math.floor(t * n)).map(j => Couleurs.encre(d, q[j], q[j + 1]) || '#ffffff') }; }
   const hue = teinte([tint(), ...dessous.l]), commun = { i, g, l, w, clair: hue[0], fonce: hue[1] };
   if (f) {
-    const faits = d.visible().filter(s => s.g === i && !s.fond || s.t === 'gomme' && s.l).filter(s => s.p.length), c = Math.sqrt(aire(g.pts)) / 7;
-    return { ...commun, plein: current.strokes[i], case: Math.max(.12, Math.min(4, Math.round(c * 20) / 20)), marge: d.guides()[i].marge / k, faits };
+    const faits = d.visible().filter(s => s.g === i && !s.fond || s.t === 'gomme' && s.l).filter(s => s.p.length || s.r), c = Math.sqrt(aire(g.pts)) / 7;
+    return { ...commun, plein: current.strokes[i], case: Math.max(.12, Math.min(4, Math.round(c * 20) / 20)), faits };
   }
   const { reste } = d.suivi(i), entier = reste.length === 1 && reste[0][1] - reste[0][0] > l * k * .999, n = Math.max(1, Math.round(l / (w * 1.3) / 2) * 2 + 1);      // n impair : un segment clair à chaque bout
   return { ...commun, seg: l / n, reste: entier ? [[0, l]] : reste.map(([a, b]) => [a / k, b / k]).map(([a, b]) => [a + Math.min(w / 2, (b - a) / 2.1), b - Math.min(w / 2, (b - a) / 2.1)]) };      // les bouts ronds touchent l'encre sans la cacher
@@ -435,10 +435,10 @@ function drawModel(d, on, next) {
   if ($('model').dataset.key === key) return; $('model').dataset.key = key;
   const gris = grey.join(''), c = band?.case, e = 1 / p.k;
   // Le masque retire du damier ce qui est déjà colorié ; la gomme le rend.
-  const ligne = s => `<path d="M${s.p.join(' ')}${s.p.length < 4 ? 'h.01' : ''}" stroke="${s.t === 'gomme' ? '#fff' : '#000'}" stroke-width="${s.t === 'gomme' ? s.w : couvre(s)}"/>`;
+  const ligne = s => s.r && s.t === 'pot' ? `<path fill="#000" d="${s.r.map(p => 'M' + p.join(' ') + 'Z').join('')}"/>` : `<path d="M${s.p.join(' ')}${s.p.length < 4 ? 'h.01' : ''}" stroke="${s.t === 'gomme' ? '#fff' : '#000'}" stroke-width="${s.t === 'gomme' ? s.w : couvre(s)}"/>`;
   $('model').innerHTML = `<g transform="translate(${v.x} ${v.y}) scale(${v.k})"><g transform="translate(${p.x} ${p.y}) scale(${p.k})"><g class="avenir"><path d="${gris}"/><path d="${gris}"/></g>${
     band?.plein ? `<defs><pattern id="damier" width="${2 * c}" height="${2 * c}" patternUnits="userSpaceOnUse"><path fill="${band.clair}" d="M0 0h${2 * c}v${2 * c}H0z"/><path fill="${band.fonce}" d="M0 0h${c}v${2 * c}h${c}v-${c}H0z"/></pattern>${
-      band.faits.length ? `<mask id="fait" maskUnits="userSpaceOnUse" x="-50" y="-50" width="200" height="200"><path fill="#fff" d="M-50-50h200v200h-200z"/><g fill="none" transform="scale(${e}) translate(${-p.x} ${-p.y})">${band.faits.map(ligne).join('')}</g></mask>` : ''}</defs><g${band.faits.length ? ' mask="url(#fait)"' : ''}><path class="damier" fill="url(#damier)" stroke="url(#damier)" stroke-width="${2 * band.marge}" d="${band.plein}"/></g>` : ''}${
+      band.faits.length ? `<mask id="fait" maskUnits="userSpaceOnUse" x="-50" y="-50" width="200" height="200"><path fill="#fff" d="M-50-50h200v200h-200z"/><g fill="none" transform="scale(${e}) translate(${-p.x} ${-p.y})">${band.faits.map(ligne).join('')}</g></mask>` : ''}</defs><g${band.faits.length ? ' mask="url(#fait)"' : ''}><path class="damier" fill="url(#damier)" d="${band.plein}"/></g>` : ''}${
     band && !band.plein ? `<g class="band" stroke-width="${band.w}"><path style="stroke:${band.clair}"/><path style="stroke:${band.fonce}"/></g>` : ''}</g></g>`;
   if (band && !band.plein) { const [clair, fonce] = $('model').querySelectorAll('.band path'), [a, b] = rayures(band); clair.setAttribute('d', a); fonce.setAttribute('d', b); }
 }
@@ -448,9 +448,9 @@ function modelOn(g) {
   if (band?.plein) {
     const c = document.createElement('canvas'), q = c.getContext('2d'); c.width = c.height = 2; q.fillStyle = band.clair; q.fillRect(0, 0, 2, 2); q.fillStyle = band.fonce; q.fillRect(0, 0, 1, 1); q.fillRect(1, 1, 1, 1);
     const voile = document.createElement('canvas'), h = voile.getContext('2d'), T = g.getTransform(); voile.width = g.canvas.width; voile.height = g.canvas.height; h.setTransform(T);
-    const f = h.createPattern(c, 'repeat'); f.setTransform(new DOMMatrix([band.case, 0, 0, band.case, 0, 0])); h.imageSmoothingEnabled = false; h.fillStyle = h.strokeStyle = f; h.lineWidth = 2 * band.marge; h.lineJoin = 'round'; h.fill(path(band.plein)); h.stroke(path(band.plein));
+    const f = h.createPattern(c, 'repeat'); f.setTransform(new DOMMatrix([band.case, 0, 0, band.case, 0, 0])); h.imageSmoothingEnabled = false; h.fillStyle = h.strokeStyle = f; h.fill(path(band.plein));
     h.scale(1 / p.k, 1 / p.k); h.translate(-p.x, -p.y); h.lineCap = h.lineJoin = 'round';
-    for (const s of band.faits) { if (s.t === 'gomme') continue; h.globalCompositeOperation = 'destination-out'; h.lineWidth = couvre(s); h.beginPath(); h.moveTo(s.p[0], s.p[1]); for (let i = 0; i < s.p.length; i += 2) h.lineTo(s.p[i], s.p[i + 1]); h.stroke(); }
+    for (const s of band.faits) { if (s.t === 'gomme') continue; h.globalCompositeOperation = 'destination-out'; if (s.t === 'pot') { h.beginPath(); for (const p of s.r) { h.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) h.lineTo(p[i], p[i + 1]); h.closePath(); } h.fill(); continue; } h.lineWidth = couvre(s); h.beginPath(); h.moveTo(s.p[0], s.p[1]); for (let i = 0; i < s.p.length; i += 2) h.lineTo(s.p[i], s.p[i + 1]); h.stroke(); }
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = VOILE; g.drawImage(voile, 0, 0); voile.width = 0;
   } else if (band) { const [a, b] = band.traces ||= rayures(band).map(d => new Path2D(d)); for (const [c, q] of [[band.clair, a], [band.fonce, b]]) { g.lineCap = q === b ? 'butt' : 'round'; g.strokeStyle = c; g.lineWidth = band.w; g.stroke(q); } }
   g.restore();
@@ -571,7 +571,7 @@ function end() {
 }
 // Le seau a rempli la forme g.
 function pose1(s, pt, g) {
-  const d = doc(), { n } = d.suivre(s, g); pen.setTransform(m.k, 0, 0, m.k, m.x, m.y); drawStroke(pen, s); if (!prefs.auto) recente(s.c); bilan({ g, n, s }, false, pt);
+  const d = doc(), { n, fini } = d.suivre(s, g); pen.setTransform(m.k, 0, 0, m.k, m.x, m.y); drawStroke(pen, s); if (!prefs.auto) recente(s.c); bilan(fini ? { g, n, s } : null, false, pt);
 }
 // Après un pas : enregistrer, montrer la suite, fêter ce qui vient d'être fini.
 function bilan(reussi, rate, pt) {
@@ -605,28 +605,41 @@ const croise = (a, b) => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >=
 /* ---------- Le pot de peinture ---------- */
 // En Auto, la couleur de la forme à remplir ; en libre, celle de la forme touchée ; sur la page blanche, la dernière, car celle qui est sous le doigt ne changerait rien.
 const autoPot = pt => guiding() ? Couleurs.trait(current, doc().next(current.strokes.length)) : !current.strokes.length || doc().ancien ? autoColor : autoAt(pt);
-// Remplit la zone sous le doigt, d'après ce qu'on voit : tous les calques, et les contours du modèle encore à faire, en libre.
+// En guidé, le seau ne remplit que l'intérieur d'un contour qu'on a tracé soi-même. On dessine à part les traits faits sur cette forme, et l'on remplit ce qu'ils entourent :
+// la couleur va jusqu'au trait de la main, qu'il passe un peu dedans ou un peu dehors. Un petit trou dans le contour ne laisse rien fuir.
+const BORDE = 'Trace d’abord le contour au pinceau, puis touche l’intérieur avec le seau.';
+function remplit(pt, c) {
+  const d = doc(), i = d.next(current.strokes.length), q = d.guides()[i]; refresh();
+  if (!q.plein) { tool = 'pinceau'; refresh(); return toast('Cette ligne se trace au pinceau.'); }
+  const ring = bordDe(q), { fait, part, traits, trous, tol } = d.tour(i, 10 / v.k); if (!fait) { tool = 'pinceau'; refresh(); return toast(part > .5 ? 'Il manque un bout de contour. Ferme-le, puis reprends le seau.' : BORDE); }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const { p, R } of [{ p: ring, R: 0 }, ...traits]) for (let j = 0; j < p.length; j += 2) { x0 = Math.min(x0, p[j] - R); x1 = Math.max(x1, p[j] + R); y0 = Math.min(y0, p[j + 1] - R); y1 = Math.max(y1, p[j + 1] + R); }
+  const marge = 3 * tol, k = 560 / (Math.max(x1 - x0, y1 - y0) + 2 * marge), X = x => (x - x0 + marge) * k, Y = y => (y - y0 + marge) * k, cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }); cv.width = Math.ceil(X(x1 + marge)); cv.height = Math.ceil(Y(y1 + marge));
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.lineCap = g.lineJoin = 'round'; const ligne = (p, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(X(p[0]), Y(p[1])); for (let j = 0; j < p.length; j += 2) g.lineTo(X(p[j]), Y(p[j + 1])); g.stroke(); };
+  for (const { p, R } of traits) ligne(p, 2 * R * k); for (const p of trous) ligne(p, 2);
+  const im = g.getImageData(0, 0, cv.width, cv.height), blanc = (x, y) => x >= 0 && y >= 0 && x < cv.width && y < cv.height && im.data[4 * ((y | 0) * cv.width + (x | 0))] > 200; let x = X(pt.x), y = Y(pt.y);
+  if (!blanc(x, y)) { const { reste } = d.suivi(i); let m = Infinity, px = x, py = y; for (let j = 0; j < reste.length; j += 2) { const a = Math.hypot(reste[j] - pt.x, reste[j + 1] - pt.y); if (a < m && blanc(X(reste[j]), Y(reste[j + 1]))) { m = a; px = X(reste[j]); py = Y(reste[j + 1]); } } x = px; y = py; }      // le doigt est sur le trait : on part de l'endroit vide le plus proche
+  const tours = contient([ring], pt.x, pt.y) || blanc(X(pt.x), Y(pt.y)) ? Pot.zone(im, x, y, { e: Math.max(1, tol * k / 2), clos: true }) : null, n = 100;
+  if (!tours) return toast('Touche l’intérieur de ton contour.');
+  const r = tours.map(p => allege(p.map((a, j) => a / k + (j % 2 ? y0 : x0) - marge), .3 / k).map(a => Math.round(a * n) / n)).filter(p => p.length > 5);
+  pose1({ t: 'pot', c, w: 0, p: [], r, ...(d.actif ? { k: d.actif } : {}) }, pt, i);
+}
+// La zone touche-t-elle le bord de l'image ? Alors rien ne la ferme.
+const ouverte = (tours, W, H) => tours[0].some((a, i) => a < -1 || a > (i % 2 ? H : W) + 1);
+// Remplit la zone sous le doigt, d'après ce qu'on voit, tous calques compris : elle s'arrête aux traits. Sur un modèle en libre, il faut que la zone soit fermée par son propre trait.
 function verse(pt, c) {
-  // En guidé, le seau remplit la forme à faire, d'un coup.
-  if (guiding()) {
-    const d = doc(), g = d.next(current.strokes.length), q = d.guides()[g]; refresh();
-    if (!q.plein) { tool = 'pinceau'; refresh(); return toast('Cette ligne se trace au pinceau.'); }
-    if (!contient([bordDe(q)], pt.x, pt.y)) return toast('Touche la forme en damier pour la remplir.');
-    const s = { t: 'pot', c, w: 0, p: [], r: [bordDe(q).map(a => Math.round(a * 100) / 100)], ...(d.actif ? { k: d.actif } : {}) }; return pose1(s, pt, g);
-  }
+  if (guiding()) return remplit(pt, c);
   if (trouble && (perime || presque !== v)) vite();
   const d = doc(), r = dpr(), W = m.W / r, H = m.H / r, e = Math.min(r, Math.sqrt(5.5e5 / (W * H))), cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), ici = surFeuille(pt);
   cv.width = Math.round(W * e); cv.height = Math.round(H * e); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
   for (const id of COUCHES) if ($(id).width > 1) g.drawImage($(id), 0, 0, cv.width, cv.height);
-  const reste = ghost === 2 || d.ancien || complete(current, d) ? [] : current.strokes.filter((_, i) => !d.lines()[i]);
-  const X = ici.x * e, Y = ici.y * e, N = Math.round(9 * e), coin = [Math.floor(X) - N, Math.floor(Y) - N], lit = (q = g) => q.getImageData(...coin, 2 * N + 1, 2 * N + 1).data, encre = reste.length ? lit() : null, traits = d.ancien && $('lines').width > 1 ? contoursDe(cv) : null;
-  if (reste.length) { const p = place(d); g.setTransform(e * v.k, 0, 0, e * v.k, e * v.x, e * v.y); g.translate(p.x, p.y); g.scale(p.k, p.k); contours(g, reste, .9 * finesseGris()); }
+  const X = ici.x * e, Y = ici.y * e, N = Math.round(9 * e), coin = [Math.floor(X) - N, Math.floor(Y) - N], lit = (q = g) => q.getImageData(...coin, 2 * N + 1, 2 * N + 1).data, traits = d.ancien && $('lines').width > 1 ? contoursDe(cv) : null;
   let x = Math.floor(X), y = Math.floor(Y);
-  if (encre || traits) {      // le doigt est sur un contour gris, ou sur un trait d'un dessin ancien, toujours au-dessus du remplissage : on part du point libre le plus proche
-    const vu = lit(), dur = traits && lit(traits), n = 2 * N + 1; let d0 = Infinity; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = 4 * (j * n + i), q = (i - N) ** 2 + (j - N) ** 2; if (vu[o + 3] && q < d0 && (dur ? dur[o + 3] < 12 : Math.abs(vu[o] - encre[o]) < 12)) { d0 = q; x = coin[0] + i; y = coin[1] + j; } }
-    if (dur && d0 === Infinity) return toast('Touche à côté du trait.');
+  if (traits) {      // le doigt est sur un trait d'un dessin ancien, toujours au-dessus du remplissage : on part du point libre le plus proche
+    const vu = lit(), dur = lit(traits), n = 2 * N + 1; let d0 = Infinity; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = 4 * (j * n + i), q = (i - N) ** 2 + (j - N) ** 2; if (vu[o + 3] && q < d0 && dur[o + 3] < 12) { d0 = q; x = coin[0] + i; y = coin[1] + j; } }
+    if (d0 === Infinity) return toast('Touche à côté du trait.');
   }
   const im = g.getImageData(0, 0, cv.width, cv.height), o = 4 * (y * cv.width + x), tours = Pot.zone(im, x, y, { e }); if (!tours) return refresh();
+  if (d.free && current.strokes.length && !d.ancien && !complete(current, d) && ouverte(tours, cv.width, cv.height)) { refresh(); return toast('Ferme d’abord un contour : le seau remplit l’intérieur.'); }
   if (rgb(c).every((a, i) => Math.abs(a - im.data[o + i]) < 6)) { refresh(); return toast('C’est déjà cette couleur.'); }
   const fin = v.k < .2 ? 10 : 100, s = { t: 'pot', c, w: Math.round(30 / v.k) / 10, r: tours.map(p => allege(p.map((a, i) => (a / e - (i % 2 ? v.y : v.x)) / v.k), .09 / e / v.k).map(a => Math.round(a * fin) / fin)).filter(p => p.length > 5), ...(d.actif ? { k: d.actif } : {}) };
   d.add(s); pen.setTransform(m.k, 0, 0, m.k, m.x, m.y); drawStroke(pen, s); sons.forme(0, 1);
@@ -682,7 +695,7 @@ const calls = {
   change(p) {
     if (p.auto && !prefs.auto && !guiding()) autoColor = prefs.color;      // on quitte une couleur choisie à la main : Auto part d'elle
     if (p.size !== undefined) prefs.sizes[sizeKey()] = p.size;
-    if (p.tool) tool = p.tool;
+    if (p.tool) { tool = p.tool; if (tool === 'pot' && guiding()) { const i = doc().next(current.strokes.length); if (current.el[i].f && !doc().tour(i, 10 / v.k).fait) toast(BORDE); } }
     for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe', 'lissage', 'sons', 'musique', 'volSons', 'volMusique', 'loupeStylet', 'taille']) if (p[k] !== undefined) prefs[k] = p[k];
     if (p.ghost !== undefined) ghost = p.ghost; if (p.sons !== undefined) sons.actif = p.sons; if (p.musique !== undefined) musique.actif = p.musique; if (p.volSons !== undefined) { sons.volume = p.volSons; essaie(); } if (p.volMusique !== undefined) musique.volume = p.volMusique;
     keepSoon();

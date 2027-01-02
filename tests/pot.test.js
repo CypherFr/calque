@@ -17,3 +17,11 @@ test('les coins aigus sont remplis, les petites taches ignorées', () => {
   assert.equal(Pot.zone(feuille(100, 100, (x, y) => x > 50 && x < 53 && y > 50 && y < 53), 10, 10).length, 1); assert.equal(Pot.zone(feuille(10, 10, () => false), 20, 5), null);
 });
 test('un endroit étroit partout se remplit quand même', () => { const r = Pot.zone(feuille(100, 100, (x, y) => y < 40 || y > 42), 50, 41); assert.ok(dans(r, 5, 41.5) && dans(r, 95, 41.5)); assert.ok(!dans(r, 50, 60)); });
+test('clos : la couleur va au fond des coins étroits, un petit trou ne fuit pas, et sans tour fermé on ne remplit rien', () => {
+  const W = 200, H = 200, image = f => { const data = new Uint8ClampedArray(4 * W * H).fill(255); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (f(x, y)) data.fill(0, 4 * (y * W + x), 4 * (y * W + x) + 3); return { data, width: W, height: H }; };
+  const seg = (x, y, a, b, c, d) => { const u = c - a, v = d - b, t = Math.max(0, Math.min(1, ((x - a) * u + (y - b) * v) / (u * u + v * v))); return Math.hypot(x - a - u * t, y - b - v * t); }, T = [[100, 15], [185, 180], [15, 180]];
+  const tri = trou => (x, y) => T.some((p, i) => { const q = T[(i + 1) % 3]; return seg(x, y, ...p, ...q) < 3; }) && !(trou && y > 170 && x > 95 && x < 95 + trou);
+  const dans = (r, x, y) => { let n = 0; for (const p of r) for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > y) !== (p[j + 1] > y) && x < p[j] + (p[i] - p[j]) * (y - p[j + 1]) / (p[i + 1] - p[j + 1])) n++; return n % 2 === 1; };
+  for (const trou of [0, 8]) { const r = Pot.zone(image(tri(trou)), 100, 120, { e: 4, clos: true }); assert.ok(r, 'refusé, trou ' + trou); assert.ok(dans(r, 100, 27) && dans(r, 27, 174) && dans(r, 173, 174), 'coin vide, trou ' + trou); assert.ok(!dans(r, 100, 190) && !dans(r, 20, 60)); }
+  assert.equal(Pot.zone(image(tri(60)), 100, 120, { e: 4, clos: true }), null);
+});

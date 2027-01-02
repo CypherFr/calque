@@ -1,5 +1,5 @@
 // Le pot de peinture : trouve la zone d'un seul tenant sous le doigt, dans l'image de ce qu'on voit, et en rend les contours. Ne touche pas au DOM.
-//   Pot.zone({ data, width, height }, x, y, { e })     x, y et e (pixels d'image par pixel d'écran) ; l'image est opaque
+//   Pot.zone({ data, width, height }, x, y, { e })     x, y et e (pixels d'image par pixel d'écran) ; l'image est opaque ; clos : null si rien ne ferme la zone
 //     rend [[x0, y0, x1, y1…], …] en pixels d'image, à remplir en evenodd (le premier tour, puis les trous), ou null si le doigt est hors de l'image
 (function (root) {
   const SEUIL = 16;            // écart de couleur (0..255) à partir duquel c'est un bord : deux formes d'une teinte voisine restent séparées
@@ -55,6 +55,12 @@
     }
     return Z;
   }
+  // clos : la zone doit être fermée. Les recoins que la tolérance aux trous a laissés vont au dedans ou au dehors, selon celui des deux qui les atteint d'abord. Faux si rien ne ferme.
+  function partage(Z, M, D, W, H, jeu) {
+    if (Z[0] || M[0]) return false; const O = region(M, D, W, H, 0, jeu); let front = []; for (let k = 0; k < Z.length; k++) { if (Z[k]) O[k] = 0; if (Z[k] || O[k]) front.push(k); }
+    while (front.length) { const suite = []; for (const k of front) for (const q of voisins(k, W, H)) if (!M[q] && !Z[q] && !O[q]) { (Z[k] ? Z : O)[q] = 1; suite.push(q); } front = suite; }
+    return true;
+  }
   const voisins = (k, W, H) => { const x = k % W, l = []; if (x) l.push(k - 1); if (x < W - 1) l.push(k + 1); if (k >= W) l.push(k - W); if (k < W * (H - 1)) l.push(k + W); return l; };
 
   // Les bords de Z, en suivant les arêtes des cases, la zone à main droite. Chaque tour passe par le milieu des arêtes : les escaliers s'adoucissent.
@@ -77,12 +83,12 @@
   const aire = p => { let a = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1]; return Math.abs(a / 2); };
   const moyenne = p => { const n = p.length, q = new Array(n); for (let i = 0; i < n; i++) q[i] = (p[(i + n - 2) % n] + 2 * p[i] + p[(i + 2) % n]) / 4; return q; };
 
-  function zone({ data, width: W, height: H }, x, y, { e = 1 } = {}) {
+  function zone({ data, width: W, height: H }, x, y, { e = 1, clos = false } = {}) {
     x = Math.floor(x); y = Math.floor(y); if (!(x >= 0 && y >= 0 && x < W && y < H)) return null;
     const i = y * W + x, r = data[4 * i], v = data[4 * i + 1], b = data[4 * i + 2], M = new Uint8Array(W * H);
     for (let k = 0, o = 0; k < M.length; k++, o += 4) { const a = data[o] - r, c = data[o + 1] - v, d = data[o + 2] - b; if (a > SEUIL || a < -SEUIL || c > SEUIL || c < -SEUIL || d > SEUIL || d < -SEUIL) M[k] = 1; }
     // Une case de plus sous les traits : leur bord est adouci, il resterait un liseré.
-    const Z = region(M, distances(M, W, H), W, H, i, Math.round(TROU * e / 2 * 3)), G = Z.slice();
+    const D = distances(M, W, H), jeu = Math.round(TROU * e / 2 * 3), Z = region(M, D, W, H, i, jeu); if (clos && !partage(Z, M, D, W, H, jeu)) return null; const G = Z.slice();
     for (let k = 0; k < Z.length; k++) if (Z[k]) { const x = k % W; if (x) G[k - 1] = 1; if (x < W - 1) G[k + 1] = 1; if (k >= W) G[k - W] = 1; if (k < W * (H - 1)) G[k + W] = 1; }
     // Une marge autour, où le bord de l'image est recopié.
     const L = W + 2 * MARGE, K = H + 2 * MARGE, P = new Uint8Array(L * K);

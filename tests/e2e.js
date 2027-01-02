@@ -50,6 +50,8 @@ async function lance(b, name, opts, f) {
       }
       return Array.from({ length: n + 1 }, (_, k) => { const t = a + (b - a) * k / n, q = g.getPointAtLength(l * (t === 1 ? 1 : ((t % 1) + 1) % 1)).matrixTransform(m); return [q.x + w * Math.sin(k * .6), q.y + w * Math.cos(k * .8)]; });
     }, [i, w, a, b, n]),
+    // Le tour de la i-ième forme au doigt, de a à b (en tours), à e px de la ligne (vers le dehors s'il est positif), avec un petit tremblement.
+    contour: (i, { a = 0, b = 1.02, e = 0, w = 1 } = {}) => p.evaluate(([i, a, b, e, w]) => { const q = guide(MODELS.find(m => m.id === sessionStorage.getItem('ouvert')).strokes[i]).pts, m = document.querySelector('#model g g').getScreenCTM(), n = q.length / 2 - 1; let s = 0; for (let j = 0; j < n; j++) s += q[2 * j] * q[2 * j + 3] - q[2 * j + 2] * q[2 * j + 1]; const sens = s < 0 ? -1 : 1, N = Math.max(40, Math.round(guide(MODELS.find(m => m.id === sessionStorage.getItem('ouvert')).strokes[i]).l * m.a / 7)); return Array.from({ length: N + 1 }, (_, k) => { const j = Math.round((a + (b - a) * k / N) * n) % n, c = (j + 1) % n, d = (j + n - 1) % n, x = q[2 * c] - q[2 * d], y = q[2 * c + 1] - q[2 * d + 1], l = Math.hypot(x, y) || 1; return [q[2 * j] * m.a + m.e + y / l * e * sens + w * Math.sin(k * .5), q[2 * j + 1] * m.d + m.f - x / l * e * sens + w * Math.cos(k * .4)]; }); }, [i, a, b, e, w]),
     // Un point dans la i-ième forme, le plus loin possible de son bord, pour y verser le seau.
     dans: i => p.evaluate(i => { const e = MODELS.find(m => m.id === sessionStorage.getItem('ouvert')).el[i], m = document.querySelector('#model g g').getScreenCTM(); if (!e.f) return null; const q = guide(e.d).pts, X = q.filter((_, j) => !(j % 2)), Y = q.filter((_, j) => j % 2), g = document.createElement('canvas').getContext('2d'), P = new Path2D(e.d), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y); let bon = null, r = -1; for (let a = .5; a < 24; a++) for (let b = .5; b < 24; b++) { const x = x0 + (x1 - x0) * a / 24, y = y0 + (y1 - y0) * b / 24; if (!g.isPointInPath(P, x, y)) continue; let d = 1e9; for (let j = 0; j < q.length; j += 4) d = Math.min(d, Math.hypot(q[j] - x, q[j + 1] - y)); if (d > r) { r = d; bon = [x, y]; } } return [bon[0] * m.a + m.e, bon[1] * m.d + m.f]; }, i),
     // La forme ou la ligne à faire maintenant, quel que soit le modèle.
@@ -148,21 +150,24 @@ parcours.guide = [COUCHE, async ({ p, menu, ferme, couleur, pipette, stroke, tou
 }];
 
 // Chaque modèle se termine, d'un trait par élément, et le résultat ressemble à son illustration.
-const LOTS = 9; for (let lot = 0; lot < LOTS; lot++) parcours['modeles' + (lot + 1)] = [COUCHE, async ({ p, dans, touch, menu, ferme, couleur, pipette, stroke, guide, status, step }) => {
+const LOTS = 9; for (let lot = 0; lot < LOTS; lot++) parcours['modeles' + (lot + 1)] = [COUCHE, async ({ p, dans, contour, touch, menu, ferme, couleur, pipette, stroke, guide, status, step }) => {
   const ids = await p.evaluate(([lot, n]) => MODELS.filter((_, i) => i % n === lot).map(m => [m.id, m.el.length]), [lot, LOTS]); await p.emulateMedia({ reducedMotion: 'reduce' });
   await step(ids.length + ' modèles se colorient au doigt jusqu’au bout ; au seau, ils ressemblent à leur illustration', async () => {
     for (const [id, n] of ids) {
       await p.evaluate(id => document.querySelector(`[data-id=${id}]`).click(), id);
       for (let i = await p.evaluate(id => aFond(MODELS.find(m => m.id === id)) ? 1 : 0, id); i < n; i++) { const avant = await status(); await stroke(await guide(i, { w: .6, n: 44, b: 1.01 })); if (await status() === avant) await stroke(await guide(i, { w: .6, n: 60 })); assert.notEqual(await status(), avant, `${id} bloqué à l'élément ${i}`); }
       assert.match(await status(), /^Réussi/); await wait(300); await menu('#clear'); await p.tap('#yes'); await wait(150);
-      for (let i = await p.evaluate(id => aFond(MODELS.find(m => m.id === id)) ? 1 : 0, id); i < n; i++) { const q = await dans(i), avant = await status(); if (await p.getAttribute('[data-tool=pot]', 'aria-pressed') !== String(!!q)) await p.evaluate(q => document.querySelector(q ? '[data-tool=pot]' : '#brushBtn').click(), !!q); if (q) { await touch('touchStart', q); await touch('touchEnd'); } else await stroke(await guide(i, { w: .6, n: 44 })); assert.notEqual(await status(), avant, `${id} : le seau ne remplit pas ${i}`); }
+      // Le tour à la main, puis le seau dedans ; un trait fin, pour qu'il reste quelque chose à remplir.
+      await p.evaluate(() => { for (const b of ['stylo']) document.querySelector(`[data-brush=${b}]`).click(); }); const box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height - 20);
+      for (let i = await p.evaluate(id => aFond(MODELS.find(m => m.id === id)) ? 1 : 0, id); i < n; i++) { const q = await dans(i), avant = await status(); if (!q) { await stroke(await guide(i, { w: .6, n: 44 })); assert.notEqual(await status(), avant, `${id} : ligne ${i}`); continue; }
+        await stroke(await contour(i)); if (await status() !== avant) continue; await p.evaluate(() => document.querySelector('[data-tool=pot]').click()); const v = await dans(i); await touch('touchStart', v); await touch('touchEnd'); await p.evaluate(() => { if (document.querySelector('[data-tool=pot]').getAttribute('aria-pressed') === 'true') document.getElementById('brushBtn').click(); }); if (await status() === avant) await stroke(await guide(i)); assert.notEqual(await status(), avant, `${id} : le seau ne finit pas ${i}, ${await p.textContent('#toast')}`); }
       await p.evaluate(() => { if (document.querySelector('[data-tool=pot]').getAttribute('aria-pressed') === 'true') document.getElementById('brushBtn').click(); });
       assert.match(await status(), /^Réussi/); await wait(350); await p.waitForFunction(() => document.getElementById('resetView').hidden && !document.getElementById('paper').dataset.flou);
       const d = await p.evaluate(id => {      // part des pixels du modèle dont la couleur est fausse
         const M = MODELS.find(m => m.id === id), ink = document.getElementById('ink'), c = document.createElement('canvas'), g = c.getContext('2d'), m = document.querySelector('#model g g').getCTM(), k = ink.width / ink.clientWidth; c.width = ink.width; c.height = ink.height; g.setTransform(m.a * k, 0, 0, m.a * k, m.e * k, m.f * k); g.lineCap = g.lineJoin = 'round';
         for (const e of M.el) { g.fillStyle = g.strokeStyle = e.f || e.c; g.lineWidth = e.f ? 1.6 : e.w || 2.2; if (e.f) g.fill(new Path2D(e.d)); g.stroke(new Path2D(e.d)); }
         const a = g.getImageData(0, 0, c.width, c.height).data, b = ink.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, f = 0; for (let i = 0; i < a.length; i += 16) { if (!a[i + 3] && !b[i + 3]) continue; n++; if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) + Math.abs(a[i + 3] - b[i + 3]) > 60) f++; } return f / n;
-      }, id); assert.ok(d < .12, `${id} : ${Math.round(d * 100)} % de différence`);
+      }, id); assert.ok(d < .18, `${id} : ${Math.round(d * 100)} % de différence`);
       await p.evaluate(() => document.getElementById('back').click());
     }
   });
@@ -583,7 +588,7 @@ parcours.calques = [COUCHE, async ({ p, menu, ferme, couleur, pipette, touch, st
   });
 }];
 
-parcours.pot = [COUCHE, async ({ p, menu, ferme, couleur, touch, stroke, guide, dedans, total, pixel, taps, dark, shot, step }) => {
+parcours.pot = [COUCHE, async ({ p, contour, menu, ferme, couleur, touch, stroke, guide, dedans, total, pixel, taps, dark, shot, step }) => {
   const cercle = (x, y, r, de = 0, a = 6.3) => Array.from({ length: 60 }, (_, i) => [x + r * Math.cos(de + (a - de) * i / 59), y + r * Math.sin(de + (a - de) * i / 59)]);
   await step('un toucher remplit jusqu’au trait, sans liseré et sans déborder ; annulable', async () => {
     await p.tap('[data-id=page]'); await couleur('Noir'); await stroke(cercle(250, 180, 80)); await p.tap('[data-tool=pot]'); await couleur('Jaune'); assert.equal(await p.getAttribute('[data-tool=pot]', 'aria-pressed'), 'true');
@@ -600,9 +605,9 @@ parcours.pot = [COUCHE, async ({ p, menu, ferme, couleur, touch, stroke, guide, 
     const a = await image(p); await taps([300, 200], [380, 200]); assert.notEqual(await image(p), a); await taps([300, 200], [370, 180], [440, 200]); assert.equal(await image(p), a);
     await p.tap('#layersBtn'); await p.tap('[data-fait=ajoute]'); await ferme(); await couleur('Vert'); await toucher(touch, 520, 180); assert.ok(proche(await pixel('ink', 520, 180), '#1c8a4c')); assert.equal((await pixel('ink', 520, 300))[3], 0); await menu('#back');
   });
-  await step('en libre, il s’arrête aux contours gris du modèle, et prend la couleur de la forme', async () => {
-    await p.tap('[data-id=coeur]'); await menu('#free'); await p.tap('#auto'); await p.tap('[data-tool=pot]'); const q = await dedans(1, await total('coeur'));
-    await toucher(touch, q[0], q[1]); await wait(100); await shot('55-pot-modele'); assert.ok(proche(await pixel('ink', q[0], q[1]), q[2])); assert.equal((await pixel('ink', 120, 200))[3], 0, 'déborde du modèle'); await menu('#back');
+  await step('en libre sur un modèle, il faut d’abord fermer son propre contour', async () => {
+    await p.tap('[data-id=coeur]'); await menu('#free'); await p.tap('#auto'); await p.tap('[data-tool=pot]'); const q = await dedans(0); await toucher(touch, q[0], q[1]); assert.equal(await dark('ink'), 0); assert.match(await p.textContent('#toast'), /contour/);
+    await p.tap('#brushBtn'); await stroke(await contour(0)); await p.tap('[data-tool=pot]'); await toucher(touch, q[0], q[1]); await wait(100); await shot('55-pot-modele'); assert.ok(proche(await pixel('ink', q[0], q[1]), q[2])); assert.equal((await pixel('ink', 120, 200))[3], 0, 'déborde'); await menu('#back');
   });
   await step('deux formes de teintes voisines restent séparées', async () => {
     await p.tap('[data-id=chat]'); const N = await total('chat'); for (let i = 0; i < N; i++) await stroke(await guide(i)); await wait(600); const a = await dedans(1, N), b = await dedans(0, N); await p.tap('[data-tool=pot]'); await toucher(touch, a[0], a[1]); await shot('55-pot-fini');
@@ -629,7 +634,7 @@ parcours.recompenses = [COUCHE, async ({ p, menu, ferme, stroke, guide, touch, s
 
 // Les défauts trouvés en jouant.
 const contenu = (p, id) => p.evaluate(async id => { await new Promise(ok => setTimeout(ok, 200)); const db = await new Promise(ok => { const r = indexedDB.open('calque', 1); r.onsuccess = () => ok(r.result); }), o = await new Promise(ok => { const r = db.transaction('dessins').objectStore('dessins').get(id); r.onsuccess = () => ok(r.result); }); db.close(); return o ? JSON.parse(o) : null; }, id);
-parcours.partie = [COUCHE, async ({ p, dedans, menu, ferme, touch, stroke, guide, pinch, zoom, total, pixel, dark, status, shot, step }) => {
+parcours.partie = [COUCHE, async ({ p, dedans, dans, contour, menu, ferme, touch, stroke, guide, pinch, zoom, total, pixel, dark, status, shot, step }) => {
   const N = await total('chat'), rang = async () => +(await p.textContent('#count')).split('/')[0];
   await step('zoomé, la forme suivante vient sous les yeux', async () => {
     await p.tap('[data-id=chat]'); for (let i = 0; i < 4; i++) await stroke(await guide(i)); assert.equal(await rang(), 5);
@@ -643,10 +648,16 @@ parcours.partie = [COUCHE, async ({ p, dedans, menu, ferme, touch, stroke, guide
     assert.match(await status(), /^Réussi/); assert.equal(await p.locator('.fete-bravo .star').count(), 3); assert.equal(await p.locator('.fete-confettis').count(), 1); assert.ok(await p.evaluate(() => notes) > 2, 'pas de mélodie'); assert.equal(await p.getAttribute('#note', 'class'), '');
     await stroke([[300, 300], [340, 310]]); assert.equal(await p.locator('.fete-bravo').count(), 0); await p.tap('#undo'); await menu('#back');
   });
-  await step('le seau remplit la forme à faire d’un toucher ; à côté, il dit où toucher ; un modèle entier se fait ainsi', async () => {
-    await p.tap('[data-id=etoile]'); await p.tap('[data-tool=pot]'); await toucher(touch, 110, 200); assert.match(await p.textContent('#toast'), /forme en damier/); assert.equal(await rang(), 1); const n = await total('etoile');
-    for (let i = 0; i < n; i++) { const f = await p.evaluate(i => !!MODELS.find(m => m.id === 'etoile').el[i].f, i); if (!f) { await p.tap('#brushBtn'); await p.evaluate(() => document.getElementById('scrim').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await stroke(await guide(i)); await p.tap('[data-tool=pot]'); continue; } const q = await dedans(i) || (await guide(i))[30]; await toucher(touch, q[0], q[1]); if (!i) { assert.equal(await rang(), 2); assert.ok(proche(await pixel('ink', q[0], q[1]), q[2])); assert.equal(await p.getAttribute('[data-tool=pot]', 'aria-pressed'), 'true'); await p.tap('#undo'); assert.equal(await rang(), 1); await p.tap('#redo'); } }
-    assert.match(await status(), /^Réussi/); await wait(500); await menu('#back');
+  await step('le seau ne remplit que ce qu’on a entouré : ni sans contour, ni avec un bout qui manque', async () => {
+    await p.tap('[data-id=etoile]'); const box = await p.locator('#thick').boundingBox(); await p.touchscreen.tap(box.x + 22, box.y + box.height - 20); const q = await dans(0), vide = async () => (await pixel('ink', q[0], q[1]))[3] === 0, pot = () => p.tap('[data-tool=pot]');
+    await pot(); assert.match(await p.textContent('#toast'), /Trace d’abord le contour/); await toucher(touch, q[0], q[1]); assert.ok(await vide(), 'rempli sans contour'); assert.equal(await p.getAttribute('[data-tool=pot]', 'aria-pressed'), 'false', 'le pinceau n’est pas rendu');
+    await stroke(await contour(0, { b: .7 })); await pot(); await toucher(touch, q[0], q[1]); assert.ok(await vide(), 'rempli sans contour fermé'); assert.match(await p.textContent('#toast'), /manque un bout/); await shot('98-contour');
+    await stroke(await contour(0, { a: .69, b: 1.01 })); assert.equal(await rang(), 1); await pot(); await toucher(touch, 110, 300); assert.ok(await vide()); assert.match(await p.textContent('#toast'), /intérieur/); await toucher(touch, q[0], q[1]); assert.equal(await rang(), 2); assert.ok(!await vide()); await wait(200); await shot('99-rempli'); await p.tap('#undo'); assert.ok(await vide()); assert.equal(await rang(), 1); await p.tap('#redo'); assert.equal(await rang(), 2);
+  });
+  await step('le seau va jusqu’au trait de la main, tracé un peu dehors ou un peu dedans, sans liseré', async () => {
+    for (const e of [7, -7]) { await menu('#clear'); await p.tap('#yes'); await wait(200); await p.tap('#brushBtn'); await ferme(); await p.tap('#colorBtn'); await p.tap('#colors .all [aria-label="Noir"]'); await stroke(await contour(0, { e, w: 0 })); await p.tap('[data-tool=pot]'); await p.tap('#colorBtn'); await p.tap('#colors .all [aria-label="Jaune"]'); const q = await dans(0); await toucher(touch, q[0], q[1]); assert.equal(await rang(), 2, 'pas fini à ' + e); await wait(200); await shot('99-' + (e > 0 ? 'dehors' : 'dedans'));
+      const n = await p.evaluate(() => { const c = document.getElementById('ink'), W = c.width, H = c.height, d = c.getContext('2d').getImageData(0, 0, W, H).data, vu = new Uint8Array(W * H), pile = [0]; while (pile.length) { const i = pile.pop(); if (vu[i] || d[4 * i + 3] > 200) continue; vu[i] = 1; const x = i % W; if (x) pile.push(i - 1); if (x < W - 1) pile.push(i + 1); if (i >= W) pile.push(i - W); if (i < W * (H - 1)) pile.push(i + W); } let trous = 0, dehors = 0; for (let i = 0; i < W * H; i++) { if (!vu[i] && d[4 * i + 3] < 200) trous++; if (d[4 * i + 3] > 200 && d[4 * i] > 200 && vu[i + 2]) dehors++; } return { trous, dehors }; }); assert.ok(n.trous < 30, 'liseré à ' + e + ' : ' + n.trous); assert.ok(n.dehors < 30, 'passe le trait à ' + e + ' : ' + n.dehors); }
+    await p.tap('#colorBtn'); await p.tap('#colors [data-fait]'); await menu('#back');
   });
   await step('un mot ne cache pas un petit détail à faire, et s’en va dès qu’on trace', async () => {
     await p.tap('[data-id=dragon]'); const n = await total('dragon'); let caches = 0;

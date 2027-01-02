@@ -100,3 +100,8 @@ Fait. Contrat :
 - « J'aime pas du tout le truc où on peut pas dépasser » : la couleur dépasse librement, rien n'est coupé ni retiré. Le réglage qui bloquait au bord a été supprimé à sa demande ; `BORD` ne sert plus qu'aux dessins des versions 8 à 12.
 - La note vient de ce qui dépasse vraiment (`deborde`, en parts de la forme) ; un petit débord ne coûte rien.
 - Le pinceau est assez fin pour suivre un bord, et fait au moins 16 px à l'écran. Tant qu'on suit un modèle, le cadrage ne tient compte que de lui.
+
+## 15. Le seau demande un contour (demande du client)
+- En guidé, le seau ne remplit que l'intérieur d'un contour tracé à la main sur la forme (`Drawing.tour` : au moins 88 % du tour, pas de trou de plus de 6 %). `remplit` dessine ces traits à part et remplit ce qu'ils entourent (`Pot.zone` avec `clos`) : la couleur va jusqu'au trait, un peu dedans ou un peu dehors, et au fond des coins. Sans contour, le jeu le dit et rend le pinceau.
+- En libre sur un modèle, la zone doit aussi être fermée par son propre trait. Sur une page blanche, le seau peut encore peindre le fond.
+- Les miettes comblées à la fin ne sortent plus de la forme (`q.r`).

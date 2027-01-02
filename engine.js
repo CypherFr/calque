@@ -129,16 +129,23 @@
       if (this.guides()[g].plein) return c.suivi[g] ||= colorie(vis, g, this.guides()[g]);
       return c.suivi[g] ||= couverture(vis.flatMap((s, i) => s.g === g ? restes(s, gommesSur(vis, i)) : []), this.guide(g, vis.reduce((e, s) => s.g === g ? max(e, s.e || 0) : e, 0)));
     }
+    // Le tour de la forme g est-il tracé ? e : l'écart permis à la main. Rend { fait, part, traits: [{ p, R }], trous: [[x, y…]] } ; trous : les bouts du modèle où le trait manque.
+    tour(g, e = 0) {
+      const guide = this.guides()[g], r = bordDe(guide), n = r.length / 2, vis = this.visible(), L = pathLength(r), h = L / n, tol = max(e, 1.5 * guide.u, 0.03 * Math.sqrt(aire(r)));
+      const traits = vis.flatMap((s, i) => s.g === g && !s.r && s.p.length ? restes(s, gommesSur(vis, i)).map(p => ({ p, R: couvre(s) / 2 })) : []), ok = Array.from({ length: n }, (_, i) => traits.some(t => auTrait(t.p, r[2 * i], r[2 * i + 1]) <= t.R + tol)), part = ok.filter(Boolean).length / n;
+      const trous = []; let long = 0; if (part > 0 && part < 1) { const de = ok.indexOf(true); let a = null; for (let k = 0; k <= n; k++) { const i = (de + k) % n; if (!ok[i]) (a ||= [(i + n - 1) % n]).push(i); else if (a) { a.push(i); long = max(long, (a.length - 2) * h); trous.push(a.flatMap(j => [r[2 * j], r[2 * j + 1]])); a = null; } } }
+      return { fait: part >= 0.88 && long <= max(3 * guide.u, 0.06 * L), part, traits, trous, tol };
+    }
     // Le guide de l'élément g, avec au moins l'écart e permis au doigt.
     guide(g, e) { return elargi(this.guides()[g], e); }
     // Ajoute un trait qui suit l'élément g, ou qui le colorie si c'est une forme : avec i, sans en sortir. S'il l'achève, il porte la note. Rend où l'on en est.
-    relie() { for (const s of this.steps) for (const q of [s, ...(s.h || [])]) if (q.i !== undefined) { const g = this.guides()[q.i]; if (g) q[BORD] = bordDe(g); } }
+    relie() { for (const s of this.steps) if (s.q && !s.q.r && s.g !== undefined && this.guides()[s.g]) s.q.r = [...bordDe(this.guides()[s.g])]; for (const s of this.steps) for (const q of [s, ...(s.h || [])]) if (q.i !== undefined) { const g = this.guides()[q.i]; if (g) q[BORD] = bordDe(g); } }
     suivre(s, g) {
       const dessus = this.#dessus(g, s.k || 0); s.g = g; s.v = 2; if (this.guides()[g].plein || this.guide(g, s.e) === this.guides()[g]) delete s.e; if (s.i !== undefined) s[BORD] = bordDe(this.guides()[g]); this.add(s);
       const etat = this.suivi(g), { guide } = etat; if (!etat.fini) return etat;
       s.n = etat.n; s.m = 1;
       if (guide.plein) {
-        if (etat.reste.length && s.t !== 'pot') s.q = { c: etat.cote, p: etat.reste };      // les miettes oubliées se remplissent avec le dernier trait
+        if (etat.reste.length && s.t !== 'pot') s.q = { c: etat.cote, p: etat.reste, r: allege(bordDe(guide), 0.04 * guide.u).map(a => Math.round(a * 100) / 100) };      // les miettes oubliées prennent la couleur du dernier trait, sans sortir de la forme (r)
         // Une forme gommée puis refaite passerait par-dessus la suite : on repose dessus ce qu'elle cacherait, moins ce que la gomme en avait enlevé.
         const moi = { r: [bordDe(guide)], w: 0 }, caches = [], h = dessus.filter(({ s: q }) => (q.g === undefined ? frole(moi, q) : recouvre(moi, q)) || caches.some(c => recouvre(c, q) || !(c.r && q.r && q.g !== undefined && c.g !== undefined) && croise(box(c), box(q))) ? caches.push(q) : false);
         if (h.length) s.h = h.map(({ s: { g, n, m, v, h, e, ...q }, z }) => z.length ? { ...q, z: z.map(({ t, w, p }) => ({ t, w, p })) } : q);
@@ -309,7 +316,7 @@
 
   /* ---------- Colorier une forme ----------
      La forme est découpée en petites cases ; elle est finie quand presque toutes sont couvertes. */
-  const PLEINE = 0.9, bordes = new WeakMap(), surfaces = new WeakMap(), masques = new WeakMap();
+  const PLEINE = 0.87, bordes = new WeakMap(), surfaces = new WeakMap(), masques = new WeakMap();
   // Le bord à ne pas dépasser : le contour du modèle, élargi de guide.marge pour que deux formes voisines se touchent.
   function bordDe(guide) {
     let r = bordes.get(guide); if (r) return r; const { p, u, marge = 0 } = guide, n = clamp(Math.round(pathLength(p) / (0.3 * u)), 120, 600), P = resample(p, n + 1); r = []; let a = 0;      // assez de points pour qu'un petit rond, vu de près, reste rond
@@ -321,7 +328,7 @@
   const couvre = s => s.w * min(1.1, rendu(s).r || 1) * (s.f?.length && rendu(s).f ? min(1, s.f.reduce((a, b) => a + b, 0) / s.f.length) : 1);
   const aire = p => { let a = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1]; return Math.abs(a / 2); };
   function surface(guide) {
-    let S = surfaces.get(guide); if (S) return S; const r = bordDe(guide), cote = Math.sqrt(aire(r) / 420) || 1, P = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    let S = surfaces.get(guide); if (S) return S; const r = guide.p, cote = Math.sqrt(aire(r) / 420) || 1, P = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < r.length; i += 2) { x0 = min(x0, r[i]); x1 = max(x1, r[i]); y0 = min(y0, r[i + 1]); y1 = max(y1, r[i + 1]); }
     for (let y = y0 + cote / 2; y < y1; y += cote) for (let x = x0 + cote / 2; x < x1; x += cote) if (contient([r], x, y)) P.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10);
     if (!P.length) P.push((x0 + x1) / 2, (y0 + y1) / 2); surfaces.set(guide, S = { cote, P, n: P.length / 2 }); return S;
@@ -329,8 +336,8 @@
   // Les cases touchées par un pas : 1 si elle est couverte en entier (ou, pour la gomme, entamée).
   function masque(s, guide) {
     let l = masques.get(s); if (!l) masques.set(s, l = new WeakMap()); let M = l.get(guide); if (M) return M;
-    const { cote, P, n } = surface(guide), R = couvre(s) / 2, d = s.t === 'gomme' ? R : max(R * 0.7, R - cote * 0.35), b = box(s), p = s.p || []; M = new Uint8Array(n);
-    if (s.r) M.fill(1);
+    const { cote, P, n } = surface(guide), R = couvre(s) / 2, d = s.t === 'gomme' ? R : max(R * 0.8, R - cote * 0.2), b = box(s), p = s.p || []; M = new Uint8Array(n);
+    if (s.r && s.t === 'pot') { for (let i = 0; i < n; i++) if (contient(s.r, P[2 * i], P[2 * i + 1], regle(s))) M[i] = 1; } else if (s.r) M.fill(1);
     else if (p.length) for (let i = 0; i < n; i++) { const x = P[2 * i], y = P[2 * i + 1]; if (x > b.x0 - R && x < b.x1 + R && y > b.y0 - R && y < b.y1 + R && auTrait(p, x, y) <= d) M[i] = 1; }
     l.set(guide, M); return M;
   }
@@ -347,10 +354,11 @@
     const { cote, P, n } = surface(guide), C = new Uint8Array(n), miens = vis.filter(s => s.g === g);
     for (const s of vis) { if (s.g !== g && !(s.t === 'gomme' && s.l)) continue; const M = masque(s, guide), v = s.t === 'gomme' ? 0 : 1; for (let i = 0; i < n; i++) if (M[i]) C[i] = v; }
     const reste = []; let k = 0; for (let i = 0; i < n; i++) if (C[i]) k++; else reste.push(P[2 * i], P[2 * i + 1]);
-    const fini = k >= n * PLEINE; return { guide, part: k / n, reste, cote, fini, n: fini ? Math.round(clamp(100 - 70 * max(0, deborde(miens, guide) - 0.06), 30, 100)) : 0 };
+    const fini = k >= n * (miens.some(s => s.t === 'pot') ? 0.74 : PLEINE); // au seau, le contour tracé à la main fait foi, même un peu en dedans
+    return { guide, part: k / n, reste, cote, fini, n: fini ? Math.round(clamp(100 - 70 * max(0, deborde(miens, guide) - 0.06), 30, 100)) : 0 };
   }
   // Ce trait colorie-t-il un peu la forme ?
-  const touche = (s, guide) => s.p.length > 0 && masque(s, guide).includes(1) || (() => { for (let i = 0; i < s.p.length; i += 2) if (contient([bordDe(guide)], s.p[i], s.p[i + 1])) return true; return false; })();
+  const touche = (s, guide) => s.p.length > 0 && masque(s, guide).includes(1) || s.p.length > 2 && resample(s.p, 24).some((x, i, p) => !(i % 2) && auTrait(bordDe(guide), x, p[i + 1]) <= couvre(s) / 2 + 0.03 * Math.sqrt(aire(bordDe(guide)))) || (() => { for (let i = 0; i < s.p.length; i += 2) if (contient([bordDe(guide)], s.p[i], s.p[i + 1])) return true; return false; })();
 
   // part : ce qui est couvert, de 0 à 1. reste : ce qui ne l'est pas, en longueurs [de, à] le long du guide (à peut dépasser le bout d'un guide fermé).
   // ou : le point où reprendre, ou null. fini : achevé, et refermé si c'est une forme. n : la note sur 100, d'après l'écart moyen entre l'encre
@@ -818,7 +826,7 @@
       if (s.r) { const a = g.globalAlpha; g.globalAlpha *= b.fond ?? 1; remplis(g, s); g.globalAlpha = a; }
       // Le pot passe sous les traits du même calque : il ne reste pas de liseré, et ils gardent leur épaisseur.
       if (s.t === 'pot' && s.w) { g.globalCompositeOperation = 'destination-over'; g.lineWidth = s.w; g.lineJoin = 'round'; g.stroke(); }
-      if (s.q) { const e = s.q.c * 1.3; g.beginPath(); for (let i = 0; i < s.q.p.length; i += 2) g.rect(s.q.p[i] - e / 2, s.q.p[i + 1] - e / 2, e, e); g.fill(); }
+      if (s.q) { const e = s.q.c * 1.5; g.save(); if (s.q.r) serre(g, s.q.r); g.beginPath(); for (let i = 0; i < s.q.p.length; i += 2) g.rect(s.q.p[i] - e / 2, s.q.p[i + 1] - e / 2, e, e); g.fill(); g.restore(); }
       if (!S) return;
       if (b.champ) champ(g, s, S, g === ctx ? m : { k: m.k, x: g.getTransform().e, y: g.getTransform().f }); else b.draw(g, s, S, 0, n, S[n].l, m.k);
     };

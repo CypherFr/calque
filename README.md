@@ -5,7 +5,7 @@ Un jeu de dessin pour iPhone et iPad, en solo et sans pub. On choisit un des 36 
 Le jeu se joue **à l'horizontale**. Les outils sont dans la colonne de gauche : menu, couleur, épaisseur, pinceaux, gomme, pot de peinture, calques.
 
 - **Couleur :** elle se choisit toute seule (Auto), dans la palette, ou avec la pipette.
-- **Pot de peinture :** un toucher remplit la zone sous le doigt, jusqu'aux traits. Un petit trou dans le trait ne le fait pas déborder.
+- **Pot de peinture :** on trace d'abord le contour, puis un toucher remplit l'intérieur. Un petit trou dans le trait ne le fait pas déborder.
 - **Calques :** jusqu'à cinq, pour dessiner au-dessus ou au-dessous sans abîmer le reste. La gomme n'agit que sur le calque choisi. Un calque supprimé revient avec Annuler.
 - **Gestes :** deux doigts pour zoomer, déplacer et tourner la page, un toucher à deux doigts pour annuler, à trois doigts pour rétablir.
 - **Mes dessins :** sur l'accueil, pour revoir, continuer, enregistrer ou supprimer ses dessins.

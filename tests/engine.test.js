@@ -209,7 +209,7 @@ test('une forme se colorie : rien ne se remplit seul, elle est finie quand elle 
 });
 test('le contour seul ne finit pas une forme ; une mèche se fait d’un passage ; les miettes oubliées se remplissent', () => {
   const d = modele(arc(0, 1)); assert.equal(d.suivre(peint(arc(0, 1), { w: 3 }), 0).fini, false); const fin = [...line(10, 48, 90, 48), ...line(90, 52, 10, 52), 10, 48], f = modele(fin); assert.ok(f.suivre(peint(line(10, 50, 90, 50), { w: 6 }), 0).fini);
-  const m = modele(arc(0, 1)), s = peint(colo(30, 50, 50, 0, .93)); if (m.suivre(s, 0).fini) { assert.ok(s.q.p.length > 0 && s.q.p.length < 2 * 50); assert.ok(s.q.c > 1 && s.q.c < 4); } else assert.fail('pas finie');
+  const m = modele(arc(0, 1)), s = peint(colo(30, 50, 50, 0, .84)); if (m.suivre(s, 0).fini) { assert.ok(s.q.p.length > 0 && s.q.p.length < 2 * 50); assert.ok(s.q.c > 1 && s.q.c < 4); assert.ok(s.q.r.length > 20, "les miettes sortent de la forme"); } else assert.fail('pas finie');
 });
 test('la couleur reste dans la forme : le bord suit le modèle, se retrouve à la réouverture, et n’est pas enregistré', () => {
   const d = modele(arc(0, 1)), s = peint(colo(45)); d.suivre(s, 0); assert.ok(Math.abs(aire(s[BORD]) / (Math.PI * 900) - 1) < .03); assert.ok(box(s).x0 > 19 && box(s).x1 < 81, 'box ' + box(s).x0);
