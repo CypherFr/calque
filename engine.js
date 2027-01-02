@@ -33,7 +33,11 @@
     crayon: { champ: mine, n: 160, f: 'pression' }, pastel: { champ: craie, n: 80, r: 1.05, f: 'pression' },
     aquarelle: { champ: eau, n: 40, r: 1.12, fond: 0.42 }, aerographe: { champ: nuage, n: 30, fond: 0.8 }, neon: { champ: tube, n: 90, r: 3.2, fond: 0.35 },
   };
-  const rendu = s => Object.hasOwn(RENDU, s.t) ? RENDU[s.t] : RENDU.stylo;
+  // u : ce pas colorie une forme ; un pinceau qui sème des motifs y prend son autre rendu, sans trous.
+  const rendu = s => { const b = Object.hasOwn(RENDU, s.t) ? RENDU[s.t] : RENDU.stylo; return s.u && b.u || b; };
+  const encre = (s, k) => rendu(s).encre?.(s, k) || s.c || '#000';      // une couleur, ou un motif répété attaché à la page
+  // D'autres pinceaux (voir pinceaux.js) : { id, name, min, max, size, hint, prix, rendu }. plein : un trait plein, de son encre. pas : l'écart entre les échantillons, en largeurs de trait.
+  function ajoute(liste) { for (const { rendu: r, ...b } of liste) { for (const q of [r, r.u]) if (q?.plein) q.draw = plein; RENDU[b.id] = r; BRUSHES.push(b); } }
   // Demi-épaisseur réelle d'un trait, et le rectangle qu'il occupe (gardé : un pas ajouté ne change plus).
   const reach = s => (s.w || 0) / 2 * (rendu(s).r || 1) * (s.f && rendu(s).f ? max(1, ...s.f) : 1);
   // BORD : le contour d'où ce pas ne sort pas (la forme qu'on colorie). Il se déduit du modèle : il n'est pas enregistré, seul s.i, le numéro de l'élément, l'est.
@@ -794,7 +798,7 @@
   const courbe = (s, k) => {
     const b = rendu(s), R = s.w / 2 * (b.r || 1);
     if (b.champ) return new Courbe(s, k, 0.25 * maille(s, k), max((s.f ? 0.5 : 2.5) * R, 1 / k));
-    return new Courbe(s, k, 0.08, b.draw === ruban ? max(s.w * 0.15, 1 / k) : b.draw === arc ? 5 : 1e9);
+    return new Courbe(s, k, 0.08, b.draw === ruban ? max(s.w * 0.15, 1 / k) : b.pas ? s.w * b.pas : b.draw === arc ? 5 : 1e9);
   };
 
   function serre(ctx, r) { ctx.beginPath(); ctx.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) ctx.lineTo(r[i], r[i + 1]); ctx.closePath(); ctx.clip(); }
@@ -805,7 +809,7 @@
     const T = ctx.getTransform?.(), m = T ? { k: hypot(T.a, T.b), x: T.e, y: T.f } : { k: 1, x: 0, y: 0 }; if (!m.k) return;
     const b = rendu(s), o = (s.t === 'gomme' ? 1 : s.o ?? 1) * (b.a || 1), C = s.p?.length && courbe(s, m.k), S = C && C.all(s.p.length / 2), n = S && S.length - 1;
     const tout = g => {
-      g.fillStyle = g.strokeStyle = s.c || '#000';
+      g.fillStyle = g.strokeStyle = encre(s, m.k);
       if (s.r) { const a = g.globalAlpha; g.globalAlpha *= b.fond ?? 1; remplis(g, s); g.globalAlpha = a; }
       // Le pot passe sous les traits du même calque : il ne reste pas de liseré, et ils gardent leur épaisseur.
       if (s.t === 'pot' && s.w) { g.globalCompositeOperation = 'destination-over'; g.lineWidth = s.w; g.lineJoin = 'round'; g.stroke(); }
@@ -1002,7 +1006,7 @@
     function direct(bout) {
       const S = C.out, total = (bout.at(-1) || S.at(-1)).l, r = reach1(); let fin = S.length - 1, sale = dernier;
       if (b.draw === ruban) { const T = effile(s), marge = total < T / 0.45 + 4 / m.k ? Infinity : T + 4 / m.k; while (fin > faits && S[fin].l > total - marge) fin--; }
-      const trace = (g, L, i, j) => { g.fillStyle = g.strokeStyle = s.c || '#000'; b.draw(g, s, L, i, j, total, m.k); };
+      const trace = (g, L, i, j) => { g.fillStyle = g.strokeStyle = encre(s, m.k); b.draw(g, s, L, i, j, total, m.k); };
       // On ne fixe le stable que par morceaux assez longs : des jonctions trop serrées épaissiraient les bords.
       if (fin > faits && (fin - faits >= 24 || (S[fin].l - S[faits].l) * m.k > 256)) {
         const cad = cadre(S.slice(faits, fin + 1), r), de = faits; tuiles.trace(cad, m, g => trace(g, S, de, fin)); sale = union(sale, cad); faits = fin;
@@ -1070,7 +1074,7 @@
           g.drawImage(cv, 0, 0, A - a, E - e, (a * c - x) * z, (e * c - y) * z, (A - a) * c * z, (E - e) * c * z);
         } else if (bec) feuille(q => {
           tuile(q); q.setTransform(m.k * z, 0, 0, m.k * z, (m.x - x) * z, (m.y - y) * z);
-          q.fillStyle = q.strokeStyle = s.c || '#000'; b.draw(q, s, bec.T, 0, bec.T.length - 1, bec.total, m.k * z);
+          q.fillStyle = q.strokeStyle = encre(s, m.k); b.draw(q, s, bec.T, 0, bec.T.length - 1, bec.total, m.k * z);
         });
         g.restore();
       }
@@ -1113,6 +1117,6 @@
 
   const stars = n => n >= 85 ? 3 : n >= 65 ? 2 : 1;
 
-  const api = { couverture, bordDe, surface, colorie, colore: touche, aire, BORD, couvre, aimant, suit, FAIT, regle, contient, stars, resample, Drawing, drawStroke, extendStroke, fit, BRUSHES, paint, Pile, allege, horsChamp, box, createLive, Saisie, Courbe, arcenciel };
+  const api = { couverture, bordDe, surface, colorie, colore: touche, aire, BORD, couvre, aimant, suit, FAIT, regle, contient, stars, resample, Drawing, drawStroke, extendStroke, fit, BRUSHES, ajoute, paint, Pile, allege, horsChamp, box, createLive, Saisie, Courbe, arcenciel };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);

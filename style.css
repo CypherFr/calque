@@ -159,7 +159,7 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
   #tourne{position:fixed;inset:0;z-index:9;display:grid;align-content:center;justify-items:center;gap:6px;padding:24px;background:var(--table);text-align:center;touch-action:none}
   #tourne svg{width:190px;fill:none;stroke:var(--ink);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}#tourne .tel rect{fill:var(--sheet);stroke:#4a0a24}#tourne .tel path{stroke:#4a0a24}#tourne .coeur{fill:#e2302b;stroke:none!important}
   #tourne .tel{transform-origin:60px 60px;animation:tourne 2.6s ease-in-out infinite}#tourne p{margin:10px 0 0;max-width:20em;font-size:16px}
-  #ask,#oter,.gal-grand{display:none!important}}
+  #ask,#oter,.gal-grand,.bou-essai{display:none!important}}
 @keyframes tourne{0%,20%{transform:none}50%,80%{transform:rotate(90deg)}100%{transform:none}}
 
 /* Fin */

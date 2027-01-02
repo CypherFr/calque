@@ -4,6 +4,7 @@
 //   sons.silence()                                         au lever du doigt, et quand le trait est abandonné
 //   sons.forme(rang, total)                                une forme vient d'être remplie : la rang-ième (à partir de 0) sur total
 //   sons.fini(etoiles), sons.clic()                        la mélodie de fin ; un petit toc de bouton
+//   sons.pieces(n, retard)                                 n pièces qui tintent
 //   sons.actif = false                                     coupe tout, tout de suite
 // Aucune méthode ne lève d'erreur : sans Web Audio, le jeu est simplement muet.
 (function (root) {
@@ -113,6 +114,8 @@
           if (etoiles >= 3) ACCORD.forEach((n, i) => note(t + .1 + air.length * pas + i * .025, GAMME[n], .11, 1.5));
         });
       },
+      // Des pièces qui tombent l'une sur l'autre ; retard : en secondes, pour laisser finir la mélodie.
+      pieces(n = 1, retard = 0) { joue(t => { for (let i = 0, k = Math.max(1, Math.min(6, n | 0)); i < k; i++) { note(t + retard + .02 + i * .085, 1318.51, .05, .12); note(t + retard + .06 + i * .085, 1975.53, .06, i === k - 1 ? .5 : .16); } }); },
       clic() { joue(t => note(t + .002, 330, .05, .07)); }
     };
   }

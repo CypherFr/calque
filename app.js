@@ -11,13 +11,14 @@ const dpr = () => Math.min(3, devicePixelRatio || 1);
 
 /* ---------- Réglages, gardés d'une fois sur l'autre ---------- */
 // sizes : position de la réglette (0..1) pour chaque pinceau, et pour la gomme.
-const prefs = { brush: 'stylo', sizes: {}, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, recent: [], keepLines: true, lissage: .6, dernier: '', aide: true, loupe: true, sons: true, loupeVue: false, gestesVus: false };
+const prefs = { brush: 'stylo', sizes: {}, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, recent: [], keepLines: true, lissage: .6, dernier: '', aide: true, loupe: true, sons: true, loupeVue: false, gestesVus: false, bourse: {} };
 try {
   const o = JSON.parse(localStorage.getItem('calque')) || {};
   for (const k in prefs) if (typeof o[k] === typeof prefs[k] && Array.isArray(o[k]) === Array.isArray(prefs[k])) prefs[k] = o[k];
-  if (!BRUSHES.some(b => b.id === prefs.brush)) prefs.brush = 'stylo';
   if (!/^#[0-9a-f]{6}$/.test(prefs.color)) prefs.color = Couleurs.PALETTE[0][1];
 } catch {}
+prefs.bourse = Boutique.saine(prefs.bourse);      // les pièces et les pinceaux achetés : voir boutique.js
+const aMoi = id => BRUSHES.some(b => b.id === id && (!b.prix || prefs.bourse.acquis.includes(id))), garePinceau = () => { if (!aMoi(prefs.brush)) prefs.brush = 'stylo'; }; garePinceau();
 let later = 0;
 function keep() { clearTimeout(later); later = 0; try { localStorage.setItem('calque', JSON.stringify(prefs)); } catch {} }
 const keepSoon = () => { later ||= setTimeout(keep, 300); };
@@ -57,11 +58,12 @@ async function loadAll() {
     r.onerror = ok;
     r.onsuccess = () => {
       const c = r.result; if (!c) return ok();
-      try { const o = JSON.parse(c.value); if (String(c.key).startsWith(MODELE)) { const m = importe(o); if (m) ALL.push(m); } else { const d = Drawing.from(o); if (d) drawings[c.key] = d; } } catch {}
+      try { const o = JSON.parse(c.value); if (c.key === BOURSE) return secours(o), c.continue(); if (PAGES.test(c.key)) ALL.push(feuille(c.key)); if (String(c.key).startsWith(MODELE)) { const m = importe(o); if (m) ALL.push(m); } else { const d = Drawing.from(o); if (d) drawings[c.key] = d; } } catch {}
       c.continue();
     };
   });
   for (const m of ALL) if (drawings[m.id]) guidesDe(m, drawings[m.id]);
+  arrieres();
 }
 // Un modèle tiré d'une image du joueur est gardé avec les dessins, sous la clé « modele:<id> ».
 const MODELE = 'modele:', importe = o => typeof o?.id === 'string' && Array.isArray(o.el) && o.el.length && o.el.every(e => /^#[0-9a-f]{6}$/.test(e.f || e.c) && (e.f || e.w > 0 && e.w < 20) && /^M[\dMLCQAZ .,-]+$/.test(e.d)) ? { id: o.id, name: String(o.name || 'Mon image').slice(0, 24), niveau: 4, importe: true, el: o.el, strokes: o.el.map(e => e.d), ink: o.el.map(e => e.f || e.c), v: o.v } : null;      // v: 2 : un import qui a de vrais petits détails
@@ -75,6 +77,37 @@ async function range(cle, valeur, encore = true) {
 async function ajoute(o) {
   const m = importe(o); if (!m) return toast('Cette image n’a pas donné de modèle. Essaie avec une autre.');
   ALL.push(m); openDrawing(m.id); if (!await range(MODELE + m.id, JSON.stringify({ id: m.id, name: m.name, el: m.el, v: m.v }))) lost();
+}
+
+/* ---------- Pages blanches : autant qu'on veut, sous les clés page, page-2, page-3… ---------- */
+const PAGES = /^page-\d+$/, feuille = id => ({ ...BLANK, id, name: `Page blanche ${id.slice(5)}` });
+// Une page neuve, ou celle qui n'a encore rien.
+function nouvellePage() {
+  const l = ALL.filter(m => !m.el.length); let p = l.find(m => !drawings[m.id] || drawings[m.id].empty);
+  if (!p) ALL.push(p = feuille('page-' + (Math.max(1, ...l.map(m => +m.id.slice(5) || 1)) + 1))); openDrawing(p.id);
+}
+
+/* ---------- Pièces ---------- */
+// La bourse est dans les réglages, avec un double à côté des dessins : si l'un des deux se perd, l'autre le remplace.
+const BOURSE = 'bourse', gagnes = {};
+const garderBourse = () => { keep(); hud.set({ acquis: prefs.bourse.acquis }); range(BOURSE, JSON.stringify(prefs.bourse)); };
+function secours(o) { const b = Boutique.saine(o); if (b.rev > prefs.bourse.rev) { prefs.bourse = b; keepSoon(); } }
+const tours = d => d.steps.filter(s => s.t === 'vide').length;
+// Le modèle m vient d'être fini : rend ce qu'il rapporte.
+function paie(m, d) { const gain = Boutique.paie(prefs.bourse, m.id, { etoiles: stars(d.average), niveau: Boutique.niveau(m), tour: tours(d) }); if (gain) gagnes[m.id] = (gagnes[m.id] || 0) + gain; return gain; }
+// Les modèles finis avant les pièces, ou dont la bourse a perdu la trace, sont payés à l'ouverture.
+function arrieres() {
+  hud.set({ acquis: prefs.bourse.acquis }); let gain = 0;
+  for (const m of ALL) { const d = drawings[m.id]; if (d && !prefs.bourse.payes[m.id]) try { if (complete(m, d)) gain += paie(m, d); } catch {} }
+  for (const id in gagnes) delete gagnes[id];
+  if (gain) { garderBourse(); setTimeout(toast, 700, `Tu as déjà gagné ${Boutique.pieces(gain)} avec tes modèles finis ! Va voir la boutique.`); }
+}
+function recompense() { const gain = paie(current, doc()); garderBourse(); if (gain) { Boutique.gagne($('stage'), gain); sons.pieces(Math.ceil(gain / 10), .9); } }
+function showBoutique() {
+  const de = !$('draw').hidden && current?.id; if (de) { end(); job = 0; base.vide(); vide(net); vide(demi); } current = null; Accueil.vider($('home')); show('boutique');
+  Boutique.rendre($('boutique'), { bourse: prefs.bourse, pinceaux: BRUSHES.filter(b => b.prix), couleurs: ['Rouge', 'Jaune', 'Vert', 'Bleu', 'Violet', 'Noir'].map(n => Couleurs.PALETTE.find(c => c[0] === n)),
+    acheter(id) { const oui = Boutique.achete(prefs.bourse, id, BRUSHES.find(b => b.id === id).prix); if (oui) { garderBourse(); sons.fini(2); } return oui; },
+    utiliser(id) { prefs.brush = id; keepSoon(); if (de) openDrawing(de); else nouvellePage(); }, retour: () => de ? openDrawing(de) : showHome() });
 }
 
 /* ---------- Rendu ---------- */
@@ -102,7 +135,7 @@ function pose(ctx, list, m) {
 /* ---------- Accueil ---------- */
 function showHome() {
   end(); job = 0; base.vide(); vide(net); vide(demi); show('home'); current = null; remember('');
-  Accueil.rendre($('home'), { modeles: ALL.slice(1), etat, peindre, dernier: prefs.dernier, nbDessins: gardes().length, ouvrir: openDrawing, galerie: showGalerie, importer: () => Importer.ouvrir({ fini: ajoute }) });
+  Accueil.rendre($('home'), { modeles: ALL.filter(m => m.el.length), page: nouvellePage, boutique: showBoutique, pieces: prefs.bourse.pieces, etat, peindre, dernier: prefs.dernier, nbDessins: gardes().length, ouvrir: openDrawing, galerie: showGalerie, importer: () => Importer.ouvrir({ fini: ajoute }) });
 }
 // Où en est un modèle, pour l'accueil.
 function etat(id) {
@@ -154,7 +187,7 @@ function finesse(i) {
 }
 const tint = () => prefs.auto ? autoColor : prefs.color;
 
-function show(id) { $('note').className = ''; $('toast').classList.remove('show'); loupe?.end(); loupe?.taire(); if (id !== 'galerie') Galerie.vider($('galerie')); for (const m of ['home', 'draw', 'done', 'galerie']) $(m).hidden = m !== id; scrollTo(0, 0); }
+function show(id) { $('note').className = ''; $('toast').classList.remove('show'); loupe?.end(); loupe?.taire(); if (id !== 'galerie') Galerie.vider($('galerie')); if (id !== 'boutique') Boutique.vider($('boutique')); for (const m of ['home', 'draw', 'done', 'galerie', 'boutique']) $(m).hidden = m !== id; scrollTo(0, 0); }
 
 function openDrawing(id) {
   current = ALL.find(m => m.id === id); if (!current) return showHome();
@@ -466,7 +499,7 @@ function start(pt) {
     }
     let force = prefs.lissage;
     if (tool !== 'gomme' && guiding()) {
-      const i = d.next(current.strokes.length), { k } = place(d), plein = !!current.el[i].f; s.w = Math.max(.1, Math.round(finesse(i) * k * 10) / 10); if (plein) { if (prefs.aide) s.i = i; } else s.e = permis(i); if (prefs.aide && !plein) geste.aimant = aimant(d.guide(i, s.e));
+      const i = d.next(current.strokes.length), { k } = place(d), plein = !!current.el[i].f; s.w = Math.max(.1, Math.round(finesse(i) * k * 10) / 10); if (plein) { if (prefs.aide) s.i = i; if (BRUSHES.find(b => b.id === s.t)?.prix) s.u = 1; } else s.e = permis(i); if (prefs.aide && !plein) geste.aimant = aimant(d.guide(i, s.e));
       force *= Math.min(1, guide(current.strokes[i]).l * k * v.k / (plein ? 1800 : 220));      // un petit sourire ne doit pas devenir tout plat
     }
     fige(); live.begin(s, m, { loupe: eye, force, aimant: geste.aimant, lignes: d.ancien && s.l, bord: s.i !== undefined ? bordDe(d.guides()[s.i]) : null }); live.extend([pt]);
@@ -539,7 +572,7 @@ function bilan(reussi, rate, pt) {
   const d = doc();
   const fini = reussi && complete(current, d); refresh(); save(current.id); if (!cale(fini) && !trouble) prepare(m); veille();
   if (rate) note(pt, current.el[d.next(current.strokes.length)]?.f ? 'Colorie la forme en damier' : 'Suis la ligne');
-  if (fini) { const e = stars(d.average); sons.fini(e); Fete.acheve($('stage'), e); suivante(); }      // la dernière forme : la fête commence tout de suite, même sans toucher Terminer
+  if (fini) { const e = stars(d.average); sons.fini(e); Fete.acheve($('stage'), e); suivante(); recompense(); }      // la dernière forme : la fête commence tout de suite, même sans toucher Terminer
   else if (reussi) {
     const { g, n, s } = reussi, b = box({ p: d.guides()[g].p, w: 0 }), ici = onScreen({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
     sons.forme(g, current.strokes.length); if (current.el[g].f) Fete.forme($('stage'), { ...ici, couleur: s.c });
@@ -637,6 +670,7 @@ function vignette(c, id) {
   pose(g, d.visible().filter(s => (s.k || 0) === id), { k, x: (W - a.w * k) / 2 - a.x * k, y: (H - a.h * k) / 2 - a.y * k });
 }
 const calls = {
+  boutique: showBoutique,
   calque, vignette,
   undo: () => step(true), redo: () => step(false), clear: () => $('ask').showModal(), oublie: () => $('oter').showModal(), back: showHome, finish, resetView: () => view.reset(true),
   change(p) {
@@ -690,6 +724,7 @@ async function finish() {
   const whole = complete(model, d);
   $('doneTitle').innerHTML = whole ? `<span role="img" aria-label="${stars(d.average)} étoiles sur 3">${starRow(stars(d.average))}</span>` : 'C’est fini !';
   $('doneText').textContent = whole ? `Tu as suivi le modèle à ${d.average} %.` : 'Le modèle s’efface, il ne reste que ton dessin.';
+  const gain = whole && gagnes[model.id]; $('doneGain').hidden = !whole; $('doneGain').innerHTML = gain ? `+${gain} ${Boutique.PIECE} Tu as ${Boutique.pieces(prefs.bourse.pieces)}` : `${Boutique.PIECE} Tu as ${Boutique.pieces(prefs.bourse.pieces)}`; delete gagnes[model.id];
   show('done'); const n = whole ? stars(d.average) : 0; Fete.fini($('done'), n); sons.fini(n);
 }
 $('share').onclick = async () => { const t = await garde(picture.blob, picture.name); if (t) toast(t); };
@@ -716,7 +751,7 @@ function showGalerie() {
       peindre(c) { const { scale: k } = fit(a.w, a.h, c.width, c.height); compose(c.getContext('2d'), d, { k, x: (c.width - a.w * k) / 2 - a.x * k, y: (c.height - a.h * k) / 2 - a.y * k }); },
       image: () => new Promise(ok => { const c = imageDe(d); if (c) c.toBlob(ok, 'image/png'); else ok(null); }),
       enregistrer: blob => garde(blob, `calque-${m.id}.png`),
-      async supprimer() { d.steps = []; await save(m.id); delete drawings[m.id]; } };
+      async supprimer() { d.steps = []; await save(m.id); delete drawings[m.id]; Boutique.oublie(prefs.bourse, m.id); garderBourse(); if (PAGES.test(m.id)) ALL.splice(ALL.indexOf(m), 1); } };
   }), openDrawing, showHome);
 }
 

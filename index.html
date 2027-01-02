@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="recompenses.css">
 <link rel="stylesheet" href="accueil.css">
 <link rel="stylesheet" href="importer.css">
+<link rel="stylesheet" href="boutique.css">
 </head>
 <body>
 
@@ -25,6 +26,8 @@
 </main>
 
 <main id="galerie" hidden></main>
+
+<main id="boutique" hidden></main>
 
 <main id="draw" hidden>
   <div id="stage">
@@ -87,6 +90,7 @@
   <div id="frame"><img id="result" alt="Ton dessin terminé"></div>
   <h2 id="doneTitle"></h2>
   <p id="doneText"></p>
+  <p id="doneGain" hidden></p>
   <div class="row">
     <button id="share" class="solid">Enregistrer</button>
     <button id="resume">Continuer le dessin</button>
@@ -114,6 +118,7 @@
 </div>
 
 <script src="engine.js"></script>
+<script src="pinceaux.js"></script>
 <script src="models.js"></script>
 <script src="couleurs.js"></script>
 <script src="view.js"></script>
@@ -123,6 +128,7 @@
 <script src="sons.js"></script>
 <script src="fete.js"></script>
 <script src="galerie.js"></script>
+<script src="boutique.js"></script>
 <script src="accueil.js"></script>
 <script src="importer.js"></script>
 <script src="app.js"></script>
