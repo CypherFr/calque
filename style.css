@@ -47,9 +47,8 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 /* Le modèle est au-dessus du dessin : chaque ligne a un liseré clair, pour se lire sur toutes les couleurs. */
 #model .avenir{transition:opacity .25s}#model.faint .avenir{opacity:.4}#model.off .avenir{opacity:0}
 #model .avenir path{stroke:#ffffffb3;stroke-width:calc(2.16px*var(--fin,1))}#model .avenir path+path{stroke:#8f95a3;stroke-width:calc(.9px*var(--fin,1))}
-#model .band path{stroke:#ffffffe6}#model .band path:nth-child(3){stroke-linecap:butt}
-#model .damier{opacity:.6}
-#model circle{stroke:#fff;stroke-width:.9}
+#model .band path:nth-child(2){stroke-linecap:butt}
+#model .damier{opacity:.88}
 /* La loupe, et la bulle qui la présente une fois */
 #loupe{position:absolute;left:0;top:0;z-index:1;pointer-events:none;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #4a0a2426,0 5px 20px #4a0a2459;opacity:0;transition:opacity .12s,transform .16s ease-out}
 #loupe.on{opacity:1}#loupe canvas{display:block;width:100%;height:100%;border-radius:50%}

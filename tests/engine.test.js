@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert');
-const { Drawing, drawStroke, extendStroke, fit } = require('../engine.js');
+const { Drawing, drawStroke, extendStroke, fit, BORD, colore } = require('../engine.js');
 const S = (...p) => ({ t: 'feutre', c: '#000', w: 10, p });
 const fakeCtx = () => { const log = []; return { log, ...Object.fromEntries(['beginPath','moveTo','lineTo','quadraticCurveTo','stroke','fill','arc','save','restore'].map(k => [k, (...a) => log.push([k, ...a])])) }; };
 
@@ -200,42 +200,33 @@ const modele = (...formes) => { const d = new Drawing(100, 100), g = formes.map(
 const arc = (a, b, r = 30, e = 0, n = 60) => Array.from({ length: n + 1 }, (_, i) => { const t = (a + (b - a) * i / n) * 2 * Math.PI, q = r + e * Math.sin(3 * t); return [50 + q * Math.cos(t), 50 + q * Math.sin(t)]; }).flat();
 const aire = p => { let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } return Math.abs(a / 2); };
 const loin = (q, p) => { let m = 0; for (let i = 0; i < q.length; i += 2) { let d = Infinity; for (let j = 0; j < p.length; j += 2) d = Math.min(d, Math.hypot(q[i] - p[j], q[i + 1] - p[j + 1])); m = Math.max(m, d); } return m; };
-test('une forme se remplit dès qu’elle est fermée, et annuler retire le remplissage avec son trait', () => {
-  const d = modele(arc(0, 1)), s = trait(arc(0, 1, 30, 1)); const { fini, n } = d.suivre(s, 0);
-  assert.ok(fini); assert.deepEqual([s.g, s.v, s.m, s.n], [0, 2, 1, n]); assert.equal(s.r.length, 1); assert.equal(d.next(1), -1);
-  assert.ok(loin(s.r[0], resample(s.p, 400)) < .6, 'le remplissage quitte l’encre'); assert.ok(Math.abs(aire(s.r[0]) / (Math.PI * 900) - 1) < .05);
-  d.undo(); assert.equal(d.next(1), 0); assert.equal(d.visible().length, 0); d.redo(); assert.equal(d.next(1), -1);
+// Colorier : des allers-retours qui couvrent le rond de rayon r, entre deux hauteurs (en parts).
+const colo = (r = 30, x = 50, y = 50, de = 0, a = 1, w = 10) => { const p = []; let s = 1; for (let h = -r + 2 * r * de; h <= -r + 2 * r * a + .01; h += w * .6, s = -s) p.push(x - s * r, y + h, x + s * r, y + h); return p; };
+const peint = (p, more) => ({ t: 'stylo', c: '#e2302b', w: 10, p, i: 0, ...more });
+test('une forme se colorie : rien ne se remplit seul, elle est finie quand elle est couverte, et annuler ne retire que le dernier trait', () => {
+  const d = modele(arc(0, 1)), a = peint(colo(30, 50, 50, 0, .45)), b = peint(colo(30, 50, 50, .45, 1)); let e = d.suivre(a, 0); assert.equal(e.fini, false); assert.ok(e.part > .3 && e.part < .65, e.part); assert.equal(a.r, undefined); assert.equal(d.next(1), 0);
+  e = d.suivre(b, 0); assert.ok(e.fini); assert.deepEqual([b.g, b.v, b.m, b.n], [0, 2, 1, e.n]); assert.equal(b.r, undefined); assert.equal(d.next(1), -1); d.undo(); assert.equal(d.next(1), 0); assert.equal(d.visible().length, 1); d.redo(); assert.equal(d.next(1), -1);
 });
-test('en morceaux, dans un sens puis dans l’autre, à partir de n’importe où', () => {
-  const d = modele(arc(0, 1)), a = trait(arc(.3, .7)), b = trait(arc(.3, -.05)), c = trait(arc(.68, .97));
-  assert.equal(d.suivre(a, 0).fini, false); assert.equal(a.r, undefined); assert.equal(d.suivre(b, 0).fini, false); assert.ok(d.suivre(c, 0).fini);
-  assert.ok(Math.abs(aire(c.r[0]) / (Math.PI * 900) - 1) < .05); assert.equal(d.visible().length, 3);
+test('le contour seul ne finit pas une forme ; une mèche se fait d’un passage ; les miettes oubliées se remplissent', () => {
+  const d = modele(arc(0, 1)); assert.equal(d.suivre(peint(arc(0, 1), { w: 3 }), 0).fini, false); const fin = [...line(10, 48, 90, 48), ...line(90, 52, 10, 52), 10, 48], f = modele(fin); assert.ok(f.suivre(peint(line(10, 50, 90, 50), { w: 6 }), 0).fini);
+  const m = modele(arc(0, 1)), s = peint(colo(30, 50, 50, 0, .93)); if (m.suivre(s, 0).fini) { assert.ok(s.q.p.length > 0 && s.q.p.length < 2 * 50); assert.ok(s.q.c > 1 && s.q.c < 4); } else assert.fail('pas finie');
 });
-test('une forme encore ouverte ne se remplit pas', () => {
-  const d = modele(arc(0, 1)), { fini, part, ou, reste } = d.suivre(trait(arc(0, .88)), 0); assert.ok(part > FAIT); assert.equal(fini, false); assert.equal(reste.length, 1);
-  assert.ok(Math.hypot(ou[0] - 50 - 30 * Math.cos(.88 * 2 * Math.PI), ou[1] - 50 - 30 * Math.sin(.88 * 2 * Math.PI)) < 3, 'on reprend où le doigt s’est arrêté');
+test('la couleur reste dans la forme : le bord suit le modèle, se retrouve à la réouverture, et n’est pas enregistré', () => {
+  const d = modele(arc(0, 1)), s = peint(colo(45)); d.suivre(s, 0); assert.ok(Math.abs(aire(s[BORD]) / (Math.PI * 900) - 1) < .03); assert.ok(box(s).x0 > 19 && box(s).x1 < 81, 'box ' + box(s).x0);
+  const o = Drawing.from(JSON.parse(JSON.stringify(d))); assert.ok(!JSON.stringify(d).includes('bord')); assert.equal(o.steps[0][BORD], undefined); o.guides = d.guides; o.relie(); assert.equal(o.steps[0][BORD], s[BORD]); assert.equal(o.next(1), -1);
+  const c = fakeCtx(); c.closePath = c.clip = () => c.log.push(['clip']); drawStroke(c, s); assert.ok(c.log.findIndex(l => l[0] === 'clip') >= 0 && c.log.findIndex(l => l[0] === 'clip') < c.log.findIndex(l => l[0] === 'stroke'), 'pas serré');
 });
-test('le bout qui manque suit le guide, et rejoint l’encre en douceur', () => {
-  const d = modele(arc(0, 1)), s = trait(arc(0, .96, 32)); assert.ok(d.suivre(s, 0).fini); const r = s.r[0]; let saut = 0;
-  for (let i = 0; i < r.length; i += 2) { const q = Math.hypot(r[i] - 50, r[i + 1] - 50); assert.ok(q > 30 && q < 33.5, q); const j = (i + 2) % r.length; saut = Math.max(saut, Math.abs(q - Math.hypot(r[j] - 50, r[j + 1] - 50))); } assert.ok(saut < 1, saut);
+test('la note : dedans 100, à côté moins ; le seau vaut 100', () => {
+  const n = p => { const d = modele(arc(0, 1)); return d.suivre(peint(p), 0).n; }; assert.ok(n(colo(28)) >= 97); assert.ok(n(colo(60)) < 95); assert.ok(n(colo(60)) >= 65);
+  const d = modele(arc(0, 1)), s = { t: 'pot', c: '#123456', w: 0, p: [], r: [arc(0, 1)] }; const e = d.suivre(s, 0); assert.ok(e.fini); assert.equal(e.n, 100); assert.equal(s.q, undefined); assert.equal(d.empty, false);
 });
-test('sur une forme étroite, un seul bord ne suffit pas', () => {
-  const fin = [...line(10, 48, 90, 48), ...line(90, 52, 10, 52), 10, 48], d = modele(fin); const { part, fini } = d.suivre(trait(line(10, 48, 90, 48)), 0); assert.equal(fini, false); assert.ok(part < .7, part);
-  assert.ok(d.suivre(trait(line(10, 52, 90, 52)), 0).fini);
+test('ce trait colorie-t-il la forme ?', () => { const g = { p: arc(0, 1), u: 1, plein: true }; assert.ok(colore(peint([50, 50]), g)); assert.equal(colore(peint([95, 95, 99, 99]), g), false); });
+test('une forme gommée puis recoloriée repose dessus celles qui la suivaient', () => {
+  const d = modele(arc(0, 1), arc(0, 1, 8)), nez = peint(colo(8), { c: '#1d43d8', i: 1 }); d.suivre(peint(colo()), 0); d.suivre(nez, 1); assert.equal(d.next(2), -1);
+  d.add({ t: 'gomme', c: '#000', w: 26, l: 1, p: arc(0, .5, 20) }); assert.equal(d.next(2), 0); const s = peint(colo()); assert.ok(d.suivre(s, 0).fini); assert.equal(d.next(2), -1); assert.ok(s.h.some(q => q.c === '#1d43d8' && q.g === undefined)); assert.equal(s.h.find(q => q.c === '#1d43d8')[BORD], nez[BORD], 'la copie garde son bord');
 });
-test('dépasser un coin ne laisse pas de blanc dans la pointe', () => {
-  const tri = [...line(20, 80, 50, 20), ...line(50, 20, 80, 80), ...line(80, 80, 20, 80)], d = modele(tri), s = trait([...line(20, 80, 52, 16), ...line(52, 16, 80, 80), ...line(80, 80, 20, 80)]);
-  d.suivre(s, 0); assert.ok(Math.min(...s.r[0].filter((_, i) => i % 2)) < 17);
-});
-test('un petit œil se fait d’un toucher', () => { const d = modele(arc(0, 1, 2)), s = trait([50, 50]); assert.ok(d.suivre(s, 0).fini); assert.ok(aire(s.r[0]) > 12); });
-test('une forme gommée puis refaite repose dessus celles qui la suivaient', () => {
-  const d = modele(arc(0, 1), arc(0, 1, 8)), tete = trait(arc(0, 1)), nez = trait(arc(0, 1, 8), { c: '#1d43d8' }); d.suivre(tete, 0); d.suivre(nez, 1); assert.equal(d.next(2), -1);
-  d.add({ t: 'gomme', c: '#000', w: 6, l: 1, p: arc(0, .5) }); assert.equal(d.next(2), 0);
-  const refait = trait(arc(0, 1)); assert.ok(d.suivre(refait, 0).fini); assert.equal(d.next(2), -1); assert.equal(refait.h.length, 1); assert.deepEqual([refait.h[0].c, refait.h[0].g], ['#1d43d8', undefined]); assert.deepEqual(refait.h[0].r, nez.r);
-});
-test('refaire une forme repose aussi celles qui reposent sur les suivantes, et laisse les autres', () => {
-  const ici = (x, r) => arc(0, 1, r).map((a, i) => i % 2 ? a : a + x), d = modele(ici(-15, 12), ici(0, 12), ici(8, 3), ici(35, 8)); for (let g = 0; g < 4; g++) d.suivre(trait(ici([-15, 0, 8, 35][g], [12, 12, 3, 8][g])), g);
-  d.add({ t: 'gomme', c: '#000', w: 3, l: 1, p: arc(.2, .8, 12).map((a, i) => i % 2 ? a : a - 15) }); assert.equal(d.next(4), 0); const s = trait(ici(-15, 12)); assert.ok(d.suivre(s, 0).fini); assert.equal(s.h.length, 2);
+test('un dessin des versions 4 à 7, rempli tout seul, reste fini', () => {
+  const d = modele(arc(0, 1)); d.add({ t: 'stylo', c: '#e2302b', w: 1.6, p: arc(0, .5), g: 0, v: 2 }); assert.equal(d.next(1), 0); d.add({ t: 'stylo', c: '#e2302b', w: 1.6, p: arc(.5, 1), g: 0, v: 2, n: 92, m: 1, r: [arc(0, 1)] }); assert.equal(d.next(1), -1); assert.equal(d.average, 92);
 });
 test('le remplissage est peint sous le trait ; box le compte', () => {
   const c = fakeCtx(), s = { ...trait([0, 0, 10, 0, 10, 10]), g: 0, r: [[0, 0, 40, 0, 40, 40]] }; c.closePath = () => c.log.push(['closePath']); drawStroke(c, s);
@@ -252,7 +243,7 @@ test('un vrai dessin de la version 3 est ancien, garde ses traits et sa note ; u
   const d = Drawing.from(V3.chat); d.guides = () => { throw new Error('le nouveau modèle ne le concerne pas'); };
   assert.equal(d.ancien, true); assert.equal(d.guided.length, 13); assert.equal(d.average, 99); assert.equal(d.empty, false); assert.equal(Drawing.from(V3.fleur).guided.length, 4);
   d.clear(); assert.equal(d.ancien, false); d.undo(); assert.equal(d.ancien, true);
-  const n = modele(arc(0, 1)); n.suivre(trait(arc(0, 1)), 0); assert.equal(n.ancien, false); assert.equal(D(S(1, 1)).ancien, false);
+  const n = modele(arc(0, 1)); n.suivre(peint(colo()), 0); assert.equal(n.ancien, false); assert.equal(D(S(1, 1)).ancien, false);
 });
 test('un morceau de forme, même sans note, est déjà un dessin ; entièrement gommé, non', () => {
   const d = modele(arc(0, 1)); d.suivre(trait(arc(0, .3)), 0); assert.equal(d.empty, false); d.add({ t: 'gomme', c: '#000', w: 8, l: 1, p: arc(0, .3) }); assert.equal(d.empty, true);
@@ -280,26 +271,21 @@ test('calques : on en ajoute après un coup de gomme guidé, et un nouveau calqu
 });
 
 /* ---------- Refaire, et détails au doigt ---------- */
-test('refaire une forme repose aussi les traits libres, et laisse les trous', () => {
-  const d = modele(arc(0, 1), arc(0, 1, 12)), gomme = (w, ...p) => d.add({ t: 'gomme', c: '#000', w, l: 1, p }); d.add(trait([40, 30, 60, 30], { c: '#00ff00' })); d.suivre(trait(arc(0, 1)), 0); d.suivre(trait(arc(0, 1, 12), { c: '#1d43d8' }), 1);
-  gomme(4, 50, 50); d.add(trait([38, 68, 50, 70, 62, 68], { c: '#000000' })); d.add(trait([95, 95, 99, 99])); gomme(6, ...arc(0, .5)); assert.equal(d.next(2), 0); const s = trait(arc(0, 1)); assert.ok(d.suivre(s, 0).fini);
-  assert.deepEqual(s.h.map(q => q.c), ['#1d43d8', '#000000'], 'ni le trait d’avant, ni celui qui est loin'); assert.deepEqual(s.h[0].z.map(z => z.w), [4]); assert.equal(s.h[1].z?.length ?? 0, 0);
-  // Refaite une deuxième fois, elle reste sous ce qui l'a suivie ; et la suivante, refaite, repose ce qui est sur elle sans reprendre la première.
-  gomme(6, ...arc(.5, 1)); const t = trait(arc(0, 1)); d.suivre(t, 0); assert.deepEqual(t.h.map(q => q.c), ['#1d43d8', '#000000']);
-  gomme(3, ...arc(0, .5, 12)); assert.equal(d.next(2), 1); const u = trait(arc(0, 1, 12)); d.suivre(u, 1); assert.ok(!(u.h || []).some(q => q.r), 'la forme du dessous est repassée dessus');
+test('recolorier une forme repose aussi les traits libres, et laisse les trous', () => {
+  const d = modele(arc(0, 1), arc(0, 1, 12)), gomme = (w, ...p) => d.add({ t: 'gomme', c: '#000', w, l: 1, p }); d.add(trait([40, 30, 60, 30], { c: '#00ff00' })); d.suivre(peint(colo()), 0); d.suivre(peint(colo(12), { c: '#1d43d8', i: 1 }), 1);
+  gomme(4, 50, 50); d.add(trait([38, 68, 50, 70, 62, 68], { c: '#000000' })); d.add(trait([95, 95, 99, 99])); gomme(14, ...arc(0, .5, 24)); assert.equal(d.next(2), 0); const s = peint(colo()); assert.ok(d.suivre(s, 0).fini);
+  assert.deepEqual([...new Set(s.h.map(q => q.c))].sort(), ['#000000', '#1d43d8'], 'ni le trait d’avant, ni celui qui est loin'); assert.ok(s.h.find(q => q.c === '#1d43d8').z.some(z => z.w === 4));
 });
-test('un petit détail se fait avec un doigt décalé, s’il en a le droit, et le reste à la réouverture', () => {
-  const dec = (p, x, y) => p.map((v, i) => v + (i % 2 ? y : x)), rond = arc(0, 1, 3.2), suit = (e, p) => { const d = modele(rond), s = trait(dec(p, 2, 2.7), e && { e }); return [d.suivre(s, 0), d, s]; };
-  assert.equal(suit(0, rond)[0].fini, false); const [r, d, s] = suit(4, rond); assert.ok(r.fini); assert.ok(r.n > 50, r.n); assert.equal(s.e, 4); assert.ok(loin(s.r[0], resample(s.p, 200)) < .5, 'le remplissage suit l’encre');
-  const o = Drawing.from(JSON.parse(JSON.stringify(d))); o.guides = d.guides; assert.equal(o.next(1), -1);
-  assert.equal(suit(4, arc(0, .45, 3.2))[0].fini, false, 'une moitié ne suffit pas'); const grand = modele(arc(0, 1)), g = trait(arc(0, 1), { e: 2 }); grand.suivre(g, 0); assert.equal('e' in g, false);
+test('une petite ligne se fait avec un doigt décalé, s’il en a le droit, et le reste à la réouverture', () => {
+  const dec = (p, x, y) => p.map((v, i) => v + (i % 2 ? y : x)), ligne = line(46, 50, 54, 50), suit = (e, p) => { const d = new Drawing(100, 100), g = [{ p: ligne, u: 1 }]; d.guides = () => g; const s = trait(dec(p, 1, 3.4), e && { e }); return [d.suivre(s, 0), d, s]; };
+  assert.equal(suit(0, ligne)[0].fini, false); const [r, d, s] = suit(4, ligne); assert.ok(r.fini); assert.equal(s.e, 4); const o = Drawing.from(JSON.parse(JSON.stringify(d))); o.guides = d.guides; assert.equal(o.next(1), -1);
 });
 
 test('le fond posé d’avance : sous tout, jamais annulé, jamais compté ni enregistré', () => {
   const sol = [0, 0, 100, 0, 100, 100, 0, 100, 0, 0], rond = Array.from({ length: 82 }, (_, i) => 50 + 20 * (i % 2 ? Math.sin : Math.cos)((i >> 1) / 40 * 2 * Math.PI)), f = { t: 'stylo', c: '#123456', w: 1.6, p: sol, r: [sol], g: 0, v: 2, n: 100, m: 1, fond: true };
   const d = modele(sol, rond); d.fond = () => f;
   assert.equal(d.next(2), 1); assert.ok(d.empty); assert.equal(d.canUndo, false); assert.equal(d.average, 0); d.clear(); assert.equal(d.steps.length, 0);
-  d.suivre({ t: 'stylo', c: '#fff', w: 1.6, p: rond.map(v => v + 1) }, 1); assert.equal(d.next(2), -1); assert.equal(d.empty, false); assert.equal(d.visible()[0], f); assert.ok(d.average < 100, 'le fond gonfle la note');
+  d.suivre(peint(colo(33, 50, 50), { i: 1 }), 1); assert.equal(d.next(2), -1); assert.equal(d.empty, false); assert.equal(d.visible()[0], f); assert.ok(d.average < 100, 'le fond gonfle la note');
   assert.ok(!JSON.stringify(d).includes('fond')); d.clear(); assert.deepEqual(d.visible(), [f]); assert.equal(d.next(2), 1); d.undo(); d.undo();
   d.free = true; assert.deepEqual(d.visible(), []); d.free = false; assert.deepEqual(d.visible(), [f]);
   d.add({ t: 'stylo', c: '#fff', w: 1.6, p: sol, g: 0, v: 2, n: 90, m: 1, r: [sol] }); assert.equal(d.visible().length, 1, 'un fond déjà suivi à la main reste le sien');

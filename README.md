@@ -1,6 +1,6 @@
 # Calque
 
-Un jeu de dessin pour iPhone et iPad, en solo et sans pub. On choisit un des 36 modèles, du cœur tout simple au tableau Expert de 60 formes, ou on en tire un de sa propre image, et on suit le contour de chaque forme : dès qu'il est fermé, elle se remplit, et la suivante se pose par-dessus. Le grand fond d'un tableau est rempli d'avance. À la fin, des étoiles, puis on ajoute ses ombres et ses détails. La page blanche et le mode Libre laissent dessiner sans modèle.
+Un jeu de dessin pour iPhone et iPad, en solo et sans pub. On choisit un des 36 modèles, du cœur tout simple au tableau Expert de 60 formes, ou on en tire un de sa propre image, et on colorie chaque forme : elle s'affiche en damier, on la remplit au pinceau ou au seau, et la suivante se pose par-dessus. Le grand fond d'un tableau est rempli d'avance. À la fin, des étoiles, puis on ajoute ses ombres et ses détails. La page blanche et le mode Libre laissent dessiner sans modèle.
 
 Le jeu se joue **à l'horizontale**. Les outils sont dans la colonne de gauche : menu, couleur, épaisseur, pinceaux, gomme, pot de peinture, calques.
 

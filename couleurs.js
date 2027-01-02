@@ -37,6 +37,7 @@
   // La couleur d'un pas à cet endroit, ou null s'il n'y passe pas.
   function teinte(s, x, y) {
     const E = root.Engine || require('./engine.js'); for (const q of (s.h || []).toReversed()) { const c = !(q.z || []).some(e => touche(e, x, y) >= 0) && teinte(q, x, y); if (c) return c; }
+    if (s[E.BORD] && !E.contient([s[E.BORD]], x, y)) return null;
     const l = s.p ? touche(s, x, y) : -1; if (l >= 0) return s.t === 'arcenciel' ? E.arcenciel(s.c, l) : s.c;      // l'arc-en-ciel change en route
     return s.r && E.contient(s.r, x, y, E.regle(s)) ? s.c : null;
   }

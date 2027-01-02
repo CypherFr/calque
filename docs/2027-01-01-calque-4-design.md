@@ -73,3 +73,10 @@ Fait. Contrat :
 - **La vue s'approche** (niveau Expert et imports) : un élément de moins de 62 px à l'écran est centré et agrandi à l'un de quatre crans (`approche`), puis la vue revient pour les grandes formes. L'épaisseur du trait, la bande et le damier suivent la taille de l'élément (`finesse`, `bandOf`).
 - **Loupe** : 1,1 fois plus grande, et là dès que le doigt se pose.
 - **iOS** : toucher deux fois n'agrandit jamais la page (`touch-action` partout, et un garde-fou dans `app.js`).
+
+## 10. Colorier au lieu de suivre (demande du client, qui prime sur les sections 1 à 3)
+- Une forme à faire s'affiche en entier, en damier de deux bleus (une autre teinte s'ils se confondent avec la couleur à mettre ou celle du dessous), sans contour. **Rien ne se remplit tout seul** : on la colorie avec n'importe quel pinceau, ou d'un toucher avec le seau.
+- « Rester dans la forme » (menu, activé d'office) : le pas porte `i`, le numéro de l'élément, et son bord (`Engine.BORD`, `bordDe`) est déduit du modèle, jamais enregistré. Coupé, la couleur peut déborder et la note en tient compte.
+- `surface` découpe la forme en 420 cases environ, `colorie` mesure celles qui sont couvertes. Finie à 90 % ; les miettes qui restent prennent la couleur du dernier trait (`q`).
+- Le pinceau a la taille de la forme (`large`), et au moins 24 px à l'écran. Les lignes (`c`) se suivent toujours, en rayures.
+- Les dessins des versions 4 à 7 (`r` : rempli d'office) restent finis tels quels.

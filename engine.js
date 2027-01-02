@@ -36,13 +36,15 @@
   const rendu = s => Object.hasOwn(RENDU, s.t) ? RENDU[s.t] : RENDU.stylo;
   // Demi-épaisseur réelle d'un trait, et le rectangle qu'il occupe (gardé : un pas ajouté ne change plus).
   const reach = s => (s.w || 0) / 2 * (rendu(s).r || 1) * (s.f && rendu(s).f ? max(1, ...s.f) : 1);
-  const boxes = new WeakMap();
+  // BORD : le contour d'où ce pas ne sort pas (la forme qu'on colorie). Il se déduit du modèle : il n'est pas enregistré, seul s.i, le numéro de l'élément, l'est.
+  const BORD = Symbol('bord'), boxes = new WeakMap();
   function box(s) {
     let b = boxes.get(s); const n = s.p?.length || 0;
-    if (!b || b.n !== n || b.r !== s.r) {
-      b = { n, r: s.r, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    if (!b || b.n !== n || b.r !== s.r || b.d !== s[BORD]) {
+      b = { n, r: s.r, d: s[BORD], x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
       const prend = (p, r) => { for (let i = 0; i < p.length; i += 2) { b.x0 = min(b.x0, p[i] - r); b.x1 = max(b.x1, p[i] + r); b.y0 = min(b.y0, p[i + 1] - r); b.y1 = max(b.y1, p[i + 1] + r); } };
       if (n) prend(s.p, reach(s)); for (const q of s.r || []) prend(q, s.t === 'pot' ? (s.w || 0) / 2 : 0);
+      const d = s[BORD]; if (d) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < d.length; i += 2) { x0 = min(x0, d[i]); x1 = max(x1, d[i]); y0 = min(y0, d[i + 1]); y1 = max(y1, d[i + 1]); } b.x0 = max(b.x0, x0); b.y0 = max(b.y0, y0); b.x1 = min(b.x1, x1); b.y1 = min(b.y1, y1); }
       for (const q of s.h || []) { const a = box(q); prend([a.x0, a.y0, a.x1, a.y1], 0); }
       boxes.set(s, b);
     }
@@ -120,19 +122,21 @@
     // Où en est l'élément g du modèle : voir couverture().
     suivi(g) {
       const c = this.#cache(), vis = this.visible(); c.suivi ||= [];
+      if (this.guides()[g].plein) return c.suivi[g] ||= colorie(vis, g, this.guides()[g]);
       return c.suivi[g] ||= couverture(vis.flatMap((s, i) => s.g === g ? restes(s, gommesSur(vis, i)) : []), this.guide(g, vis.reduce((e, s) => s.g === g ? max(e, s.e || 0) : e, 0)));
     }
     // Le guide de l'élément g, avec au moins l'écart e permis au doigt.
     guide(g, e) { return elargi(this.guides()[g], e); }
-    // Ajoute un trait qui suit l'élément g. S'il l'achève, il porte la note et, pour une forme, le contour à remplir. Rend où l'on en est.
+    // Ajoute un trait qui suit l'élément g, ou qui le colorie si c'est une forme : avec i, sans en sortir. S'il l'achève, il porte la note. Rend où l'on en est.
+    relie() { for (const s of this.steps) for (const q of [s, ...(s.h || [])]) if (q.i !== undefined) { const g = this.guides()[q.i]; if (g) q[BORD] = bordDe(g); } }
     suivre(s, g) {
-      const dessus = this.#dessus(g, s.k || 0); s.g = g; s.v = 2; if (this.guide(g, s.e) === this.guides()[g]) delete s.e; this.add(s);
+      const dessus = this.#dessus(g, s.k || 0); s.g = g; s.v = 2; if (this.guides()[g].plein || this.guide(g, s.e) === this.guides()[g]) delete s.e; if (s.i !== undefined) s[BORD] = bordDe(this.guides()[g]); this.add(s);
       const etat = this.suivi(g), { guide } = etat; if (!etat.fini) return etat;
       s.n = etat.n; s.m = 1;
       if (guide.plein) {
-        s.r = [contour(etat.morceaux, guide, s.w)];
+        if (etat.reste.length && s.t !== 'pot') s.q = { c: etat.cote, p: etat.reste };      // les miettes oubliées se remplissent avec le dernier trait
         // Une forme gommée puis refaite passerait par-dessus la suite : on repose dessus ce qu'elle cacherait, moins ce que la gomme en avait enlevé.
-        const moi = { r: s.r, w: s.w }, caches = [], h = dessus.filter(({ s: q }) => (q.g === undefined ? frole(moi, q) : recouvre(moi, q)) || caches.some(c => recouvre(c, q) || (q.g === undefined || c.g === undefined) && croise(box(c), box(q))) ? caches.push(q) : false);
+        const moi = { r: [bordDe(guide)], w: 0 }, caches = [], h = dessus.filter(({ s: q }) => (q.g === undefined ? frole(moi, q) : recouvre(moi, q)) || caches.some(c => recouvre(c, q) || !(c.r && q.r && q.g !== undefined && c.g !== undefined) && croise(box(c), box(q))) ? caches.push(q) : false);
         if (h.length) s.h = h.map(({ s: { g, n, m, v, h, e, ...q }, z }) => z.length ? { ...q, z: z.map(({ t, w, p }) => ({ t, w, p })) } : q);
       }
       this.steps = this.steps.slice(); return etat;
@@ -299,6 +303,46 @@
     }
   }
 
+  /* ---------- Colorier une forme ----------
+     La forme est découpée en petites cases ; elle est finie quand presque toutes sont couvertes. */
+  const PLEINE = 0.9, bordes = new WeakMap(), surfaces = new WeakMap(), masques = new WeakMap();
+  // Le bord à ne pas dépasser : le contour du modèle, élargi de guide.marge pour que deux formes voisines se touchent.
+  function bordDe(guide) {
+    let r = bordes.get(guide); if (r) return r; const { p, u, marge = 0 } = guide, n = clamp(Math.round(pathLength(p) / (0.3 * u)), 120, 600), P = resample(p, n + 1); r = []; let a = 0;      // assez de points pour qu'un petit rond, vu de près, reste rond
+    for (let i = 0; i < n; i++) a += P[2 * i] * P[2 * i + 3] - P[2 * i + 2] * P[2 * i + 1]; const e = a < 0 ? -marge : marge;
+    for (let i = 0; i < n; i++) { const b = i ? i - 1 : n - 1, c = (i + 1) % n, x = P[2 * c] - P[2 * b], y = P[2 * c + 1] - P[2 * b + 1], l = hypot(x, y) || 1; r.push(P[2 * i] + y / l * e, P[2 * i + 1] - x / l * e); }
+    bordes.set(guide, r); return r;
+  }
+  // La largeur que couvre vraiment un trait : un pinceau rapide est plus fin.
+  const couvre = s => s.w * min(1.1, rendu(s).r || 1) * (s.f?.length && rendu(s).f ? min(1, s.f.reduce((a, b) => a + b, 0) / s.f.length) : 1);
+  const aire = p => { let a = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1]; return Math.abs(a / 2); };
+  function surface(guide) {
+    let S = surfaces.get(guide); if (S) return S; const r = bordDe(guide), cote = Math.sqrt(aire(r) / 420) || 1, P = []; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < r.length; i += 2) { x0 = min(x0, r[i]); x1 = max(x1, r[i]); y0 = min(y0, r[i + 1]); y1 = max(y1, r[i + 1]); }
+    for (let y = y0 + cote / 2; y < y1; y += cote) for (let x = x0 + cote / 2; x < x1; x += cote) if (contient([r], x, y)) P.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10);
+    if (!P.length) P.push((x0 + x1) / 2, (y0 + y1) / 2); surfaces.set(guide, S = { cote, P, n: P.length / 2 }); return S;
+  }
+  // Les cases touchées par un pas : 1 si elle est couverte en entier (ou, pour la gomme, entamée).
+  function masque(s, guide) {
+    let l = masques.get(s); if (!l) masques.set(s, l = new WeakMap()); let M = l.get(guide); if (M) return M;
+    const { cote, P, n } = surface(guide), R = couvre(s) / 2, d = s.t === 'gomme' ? R : max(R * 0.7, R - cote * 0.35), b = box(s), p = s.p || []; M = new Uint8Array(n);
+    if (s.r) M.fill(1);
+    else if (p.length) for (let i = 0; i < n; i++) { const x = P[2 * i], y = P[2 * i + 1]; if (x > b.x0 - R && x < b.x1 + R && y > b.y0 - R && y < b.y1 + R && auTrait(p, x, y) <= d) M[i] = 1; }
+    l.set(guide, M); return M;
+  }
+  // Où en est le coloriage de l'élément g ? part : de 0 à 1. reste : les cases encore à couvrir, [x, y…], de côté cote. n : la note ; on perd des points à colorier dehors.
+  function colorie(vis, g, guide) {
+    const { cote, P, n } = surface(guide), r = bordDe(guide), C = new Uint8Array(n); let long = 0, hors = 0;
+    for (const s of vis) {
+      if (s.g !== g && !(s.t === 'gomme' && s.l)) continue; const M = masque(s, guide), v = s.t === 'gomme' ? 0 : 1; for (let i = 0; i < n; i++) if (M[i]) C[i] = v;
+      if (v && !s.r && s.p.length > 2) { const q = resample(s.p, 40); for (let i = 0; i < 80; i += 2) { long += 1; if (!contient([r], q[i], q[i + 1]) && auTrait(r, q[i], q[i + 1]) > s.w * 0.3) hors += 1; } }
+    }
+    const reste = []; let k = 0; for (let i = 0; i < n; i++) if (C[i]) k++; else reste.push(P[2 * i], P[2 * i + 1]);
+    return { guide, part: k / n, reste, cote, fini: k >= n * PLEINE, n: Math.round(100 - 35 * max(0, (long ? hors / long : 0) - 0.08)) };
+  }
+  // Ce trait colorie-t-il un peu la forme ?
+  const touche = (s, guide) => s.p.length > 0 && masque(s, guide).includes(1) || (() => { for (let i = 0; i < s.p.length; i += 2) if (contient([bordDe(guide)], s.p[i], s.p[i + 1])) return true; return false; })();
+
   // part : ce qui est couvert, de 0 à 1. reste : ce qui ne l'est pas, en longueurs [de, à] le long du guide (à peut dépasser le bout d'un guide fermé).
   // ou : le point où reprendre, ou null. fini : achevé, et refermé si c'est une forme. n : la note sur 100, d'après l'écart moyen entre l'encre
   // et le guide, dans les deux sens (tout est couvert, rien ne dépasse), donc sans sens de tracé imposé.
@@ -337,47 +381,6 @@
     return k >= q.length / 4;
   }
 
-  // Le contour à remplir d'une forme achevée : il suit le milieu de l'encre, et le guide là où elle manque. w : l'épaisseur du trait.
-  // On fait le tour du guide. Où l'encre est passée plusieurs fois, le trait le plus à l'extérieur compte : il ne reste pas de blanc entre deux.
-  // Dans un trou, l'écart entre l'encre et le guide se résorbe en douceur, et l'on va jusqu'au bord qu'aurait eu le trait.
-  function contour(morceaux, guide, w) {
-    const { P, N, n, h } = repere(guide), { u } = guide, ici = Array.from({ length: n }, () => []), Q = morceaux.map(m => apparie(m, guide).q);
-    morceaux.forEach((m, k) => parcourt(m, guide, (i, j) => ici[i].push([k, j])));
-    const at = ([k, j]) => { const q = Q[k], a = 2 * floor(j), b = min(a + 2, q.length - 2), t = j % 1; return [q[a] + (q[b] - q[a]) * t, q[a + 1] + (q[b + 1] - q[a + 1]) * t]; };
-    const out = [], ecrit = (x, y) => out.push(x, y), doux = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
-    let avant = null;
-    const choisit = i => {      // l'encre qui répond au point i : la plus dehors, sans changer de passage pour rien
-      let bon = null, mieux = -Infinity;
-      for (const c of ici[i]) {
-        const [x, y] = at(c), dehors = (x - P[2 * i]) * N[2 * i] + (y - P[2 * i + 1]) * N[2 * i + 1], saute = avant && (c[0] !== avant[0] || Math.abs(c[1] - avant[1]) > 5), v = dehors - (saute ? 0.5 * u : 0);
-        if (v > mieux) { mieux = v; bon = c; }
-      }
-      return bon;
-    };
-    const avance = c => {      // d'un passage à l'autre du même morceau, on suit l'encre elle-même
-      if (avant && c[0] === avant[0] && Math.abs(c[1] - avant[1]) * h <= min(14 * u, 0.3 * n * h)) { const s = Math.sign(c[1] - avant[1]); for (let j = s > 0 ? floor(avant[1]) + 1 : ceil(avant[1]) - 1; (c[1] - j) * s > 0; j += s) ecrit(...at([c[0], j])); }
-      ecrit(...at(c)); avant = c;
-    };
-    // On part juste après un trou, s'il y en a un.
-    let de = ici.findIndex((l, i) => l.length && !ici[mod(i - 1, n)].length); if (de < 0) de = ici[0].length ? 0 : -1;
-    if (de < 0) for (let i = 0; i < n; i++) ecrit(P[2 * i] + N[2 * i] * w / 2, P[2 * i + 1] + N[2 * i + 1] * w / 2);
-    else {
-      const dec = (c, i) => { const [x, y] = at(c); return [x - P[2 * i], y - P[2 * i + 1]]; }; let premier = null;
-      for (let k = 0; k < n;) {
-        const i = (de + k) % n;
-        if (ici[i].length) { const c = choisit(i); premier ||= c; avance(c); k++; continue; }
-        let l = 1; while (k + l < n && !ici[(i + l) % n].length) l++;
-        const a = mod(i - 1, n), b = (i + l) % n, A = dec(avant, a); avant = null; const B = dec(b === de ? premier : choisit(b), b), T = min((l + 1) * h, max(8 * u, 3 * hypot(...A), 3 * hypot(...B)));
-        for (let z = 1; z <= l; z++) {
-          const j = (i + z - 1) % n, da = z * h, db = (l + 1 - z) * h, s = doux(1 - da / T), t = doux(1 - db / T), e = w / 2 * min(1, min(da, db) / (w / 2 + 1e-9));
-          ecrit(P[2 * j] + A[0] * s + B[0] * t + N[2 * j] * e, P[2 * j + 1] + A[1] * s + B[1] * t + N[2 * j + 1] * e);
-        }
-        k += l;
-      }
-      if (avant) avance(premier);
-    }
-    return allege(out, 0.25).map(a => Math.round(a * 10) / 10);
-  }
   // Les points utiles d'une ligne, à tol près (Douglas-Peucker).
   function allege(p, tol) {
     const garde = new Uint8Array(p.length / 2), pile = [[0, garde.length - 1]]; garde[0] = garde[garde.length - 1] = 1;
@@ -794,9 +797,11 @@
     return new Courbe(s, k, 0.08, b.draw === ruban ? max(s.w * 0.15, 1 / k) : b.draw === arc ? 5 : 1e9);
   };
 
+  function serre(ctx, r) { ctx.beginPath(); ctx.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) ctx.lineTo(r[i], r[i + 1]); ctx.closePath(); ctx.clip(); }
   // Dessine un pas entier : ce qu'il remplit, puis son trait. Le repère courant peut déplacer et agrandir, pas tourner.
   function drawStroke(ctx, s) {
     if (!s.p?.length && !s.r) return;
+    const bord = s[BORD]; if (bord) ctx.save(), serre(ctx, bord);
     const T = ctx.getTransform?.(), m = T ? { k: hypot(T.a, T.b), x: T.e, y: T.f } : { k: 1, x: 0, y: 0 }; if (!m.k) return;
     const b = rendu(s), o = (s.t === 'gomme' ? 1 : s.o ?? 1) * (b.a || 1), C = s.p?.length && courbe(s, m.k), S = C && C.all(s.p.length / 2), n = S && S.length - 1;
     const tout = g => {
@@ -804,13 +809,14 @@
       if (s.r) { const a = g.globalAlpha; g.globalAlpha *= b.fond ?? 1; remplis(g, s); g.globalAlpha = a; }
       // Le pot passe sous les traits du même calque : il ne reste pas de liseré, et ils gardent leur épaisseur.
       if (s.t === 'pot' && s.w) { g.globalCompositeOperation = 'destination-over'; g.lineWidth = s.w; g.lineJoin = 'round'; g.stroke(); }
+      if (s.q) { const e = s.q.c * 1.3; g.beginPath(); for (let i = 0; i < s.q.p.length; i += 2) g.rect(s.q.p[i] - e / 2, s.q.p[i + 1] - e / 2, e, e); g.fill(); }
       if (!S) return;
       if (b.champ) champ(g, s, S, g === ctx ? m : { k: m.k, x: g.getTransform().e, y: g.getTransform().f }); else b.draw(g, s, S, 0, n, S[n].l, m.k);
     };
     ctx.save();
     ctx.globalCompositeOperation = s.t === 'gomme' ? 'destination-out' : 'source-over'; ctx.globalAlpha *= o;
     if (o < 1 && (b.multi || s.r)) calque(ctx, s, m, tout); else tout(ctx);
-    ctx.restore();
+    ctx.restore(); if (bord) ctx.restore();
     for (const q of s.h || []) q.z || !franc(q) ? recopie(ctx, s, q, m) : drawStroke(ctx, q);
   }
   // Une copie gommée, ou qu'on voit au travers, se prépare à part : la gomme n'enlève rien dessous, et rien n'est posé deux fois hors de la forme refaite.
@@ -937,7 +943,7 @@
 
   // Le trait en cours. Les parties stables s'ajoutent une fois pour toutes ; seul le bout provisoire est refait, dans son petit rectangle.
   function createLive({ sous, ink, lines, live }) {
-    let s, m, deux, b, C, saisie, raf = 0, faits, F, teinte, dernier, css, bec, copie, copier, attire, pret;
+    let s, m, deux, b, C, saisie, raf = 0, faits, F, teinte, dernier, css, bec, copie, copier, attire, pret, clos;
     const tuiles = new Tuiles(), g2 = cv => { const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; return g; };
     const cadre = (T, r) => {      // rectangle en pixels entiers autour d'échantillons, dans le canvas
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const a of T) { x0 = min(x0, a.x); x1 = max(x1, a.x); y0 = min(y0, a.y); y1 = max(y1, a.y); }
@@ -947,10 +953,12 @@
 
     // force : le lissage, de 0 à 1. loupe : le trait sera montré par peek(). La gomme garde alors une copie de ce qu'elle va effacer.
     // aimant : (x, y) => [x, y], le point attiré vers la ligne à suivre (voir aimant). lignes : la gomme efface aussi dans lines.
-    function begin(step, vue, { loupe, force, aimant, lignes } = {}) {
+    // bord : le contour d'où le trait ne sort pas.
+    function begin(step, vue, { loupe, force, aimant, lignes, bord } = {}) {
       if (s) cancel(); deux = !!lignes;
-      s = step; m = { ...vue }; b = rendu(s); pret = null; attire = aimant;
+      s = step; m = { ...vue }; b = rendu(s); pret = null; attire = aimant; clos = bord;
       css = m.k * (live.clientWidth || live.width) / live.width;      // px CSS par unité
+      if (s.t !== 'gomme') { const e = css / m.k, l = []; if (clos) for (let i = 0; i < clos.length; i += 2) l.push(((clos[i] * m.k + m.x) * e).toFixed(1) + ' ' + ((clos[i + 1] * m.k + m.y) * e).toFixed(1)); live.style.clipPath = clos ? `path("M${l.join('L')}Z")` : ''; }
       saisie = Saisie(s, css, force); faits = 0; C = courbe(s, m.k);
       dernier = bec = null; tuiles.reset(); copier = !!loupe && s.t === 'gomme';
       if (copier) {
@@ -1010,9 +1018,9 @@
     function acheve(bout) { recule(); const L = C.out.slice(faits).concat(bout); F.trace(L, 0, L.length - 1, m, s.w / 2 * (b.r || 1)); }
     // Pose dans ctx le trait que end() vient de rendre, comme le ferait drawStroke, sans tout recalculer.
     function pose(ctx, step) {
-      ctx.setTransform(m.k, 0, 0, m.k, m.x, m.y); if (pret !== step || step.r) return drawStroke(ctx, step);
+      ctx.setTransform(m.k, 0, 0, m.k, m.x, m.y); if (pret !== step || step.r || step.q || step.h) return drawStroke(ctx, step);
       const z = zone(ctx, step, m, F.c); if (z.w <= 0 || z.h <= 0) return;
-      ctx.save(); ctx.globalAlpha *= (step.o ?? 1) * (b.a || 1); etale(ctx, F, teinte, m, [z.x, z.y, z.x + z.w, z.y + z.h]); ctx.restore();
+      ctx.save(); if (step[BORD]) serre(ctx, step[BORD]); ctx.globalAlpha *= (step.o ?? 1) * (b.a || 1); etale(ctx, F, teinte, m, [z.x, z.y, z.x + z.w, z.y + z.h]); ctx.restore();
     }
 
     function champDirect(bout) {
@@ -1055,7 +1063,7 @@
       }
       pose(g, ink); entre?.();
       if (s && s.t !== 'gomme') {
-        g.save(); g.globalAlpha = (s.o ?? 1) * (b.a || 1);
+        g.save(); if (clos) { g.setTransform(m.k * z, 0, 0, m.k * z, (m.x - x) * z, (m.y - y) * z); serre(g, clos); g.setTransform(1, 0, 0, 1, 0, 0); } g.globalAlpha = (s.o ?? 1) * (b.a || 1);
         if (b.champ) {
           const c = F.c, a = max(0, floor(X / c) - 1), e = max(0, floor(Y / c) - 1), A = min(F.w, ceil((X + W) / c) + 1), E = min(F.h, ceil((Y + H) / c) + 1), cv = tampon(A - a + 2, E - e + 2), q = cv.getContext('2d');
           q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, A - a + 2, E - e + 2); F.couleur(q, 0, 0, a, e, A, E, teinte, m);
@@ -1069,7 +1077,7 @@
       if (lines.width > 1) pose(g, lines);
     }
 
-    function stop() { cancelAnimationFrame(raf); raf = 0; if (s && s.t !== 'gomme') { net(); live.style.opacity = ''; } s = null; dernier = null; }
+    function stop() { cancelAnimationFrame(raf); raf = 0; if (s && s.t !== 'gomme') { net(); live.style.opacity = live.style.clipPath = ''; } s = null; dernier = null; }
     function end() {
       if (!s) return null;
       saisie.refais();
@@ -1105,6 +1113,6 @@
 
   const stars = n => n >= 85 ? 3 : n >= 65 ? 2 : 1;
 
-  const api = { couverture, contour, aimant, suit, FAIT, regle, contient, stars, resample, Drawing, drawStroke, extendStroke, fit, BRUSHES, paint, Pile, allege, horsChamp, box, createLive, Saisie, Courbe, arcenciel };
+  const api = { couverture, bordDe, surface, colorie, colore: touche, aire, BORD, couvre, aimant, suit, FAIT, regle, contient, stars, resample, Drawing, drawStroke, extendStroke, fit, BRUSHES, paint, Pile, allege, horsChamp, box, createLive, Saisie, Courbe, arcenciel };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);

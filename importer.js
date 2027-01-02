@@ -575,7 +575,7 @@
         D.style.setProperty('--r', Math.max(.4, Math.min(2.6, c.width / c.height))); c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Ton image'); $('.imp-avant').replaceChildren(c); montre(); mot('Je cherche les formes…');
         stop = calcule(pixels, (n, r) => {
           if (ici !== tour) return; R[n] = r; montre(); if (n !== niveau) return;
-          mot(r.el.length < 3 ? 'Je ne vois presque rien à dessiner ici. Essaie une image avec des couleurs plus différentes.' : 'Tu suivras chaque forme, des plus grandes aux détails.', r.el.length < 3);
+          mot(r.el.length < 3 ? 'Je ne vois presque rien à dessiner ici. Essaie une image avec des couleurs plus différentes.' : 'Tu colorieras chaque forme, des plus grandes aux détails.', r.el.length < 3);
         }, () => { if (ici === tour) revient('Cette image n’a pas marché. Essaie avec une autre.'); });
       } catch (e) { if (ici === tour) revient(e.clair ?? 'Cette image est trop lourde pour ton appareil. Essaie avec une capture d’écran.'); }
     };
