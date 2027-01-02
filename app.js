@@ -793,8 +793,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 const loupe = Loupe.create($('stage'));
 const view = View.create($('stage'), { start, move, end, cancel, view: onView, tourne, undo: () => step(true, true), redo: () => step(false, true) }, $('draw'));
 const sizer = new ResizeObserver(() => { if (current && !$('draw').hidden && calee !== ecran()) layout(); }); sizer.observe($('stage')); sizer.observe($('outils'));      // après celui de la vue
-// Là où c'est permis (Android, appli installée), l'écran reste couché. iOS ne le permet pas : voir #tourne.
-const couche = () => { try { screen.orientation.lock('landscape').catch(() => {}); } catch {} }; couche(); addEventListener('pointerup', couche, { once: true });
+// Là où c'est permis (Android, appli installée), l'écran reste couché. iOS ne le permet pas : debout, le jeu passe dans couche.html, qui le couche lui-même.
+const verrou = () => { try { screen.orientation.lock('landscape').catch(() => {}); } catch {} }; verrou(); addEventListener('pointerup', verrou, { once: true });
+if (self === top) DEBOUT.addEventListener('change', e => { if (e.matches) { pause(); setTimeout(couche, 120); } });      // le dessin en cours est enregistré, et rouvert là-bas
+$('retourne').onclick = () => parent.retourne?.();
 
 const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 $('install').hidden = framed || standalone || navigator.standalone === undefined;

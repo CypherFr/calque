@@ -34,7 +34,7 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 @keyframes trace{from{clip-path:inset(-20% 100% -20% 0)}to{clip-path:inset(-20% -5% -20% 0)}}
 
 /* Dessin : tout l'écran est du papier ; une colonne d'outils flotte à gauche, une ligne légère en haut */
-#draw{--gauche:max(8px,env(safe-area-inset-left));--droite:max(10px,env(safe-area-inset-right));--haut:max(6px,env(safe-area-inset-top));--hud:1;--col:calc(var(--gauche) + 58px*var(--hud));
+#draw{--gauche:max(8px,var(--sg,env(safe-area-inset-left)));--droite:max(10px,var(--sd,env(safe-area-inset-right)));--haut:max(6px,var(--sh,env(safe-area-inset-top)));--hud:1;--col:calc(var(--gauche) + 58px*var(--hud));
   position:fixed;inset:0;overflow:clip;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;background:var(--sheet)}
 #draw,#draw button{touch-action:none}
 #draw button:focus-visible{box-shadow:0 0 0 2px #fff}
@@ -105,7 +105,7 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 #preview canvas{display:block;border-radius:8px}
 
 /* Les crayons, debout, en bas : celui qu'on tient est levé. Un halo blanc les détache du dessin. */
-#tray{position:absolute;z-index:2;left:var(--col);width:calc((100% - var(--col) - var(--droite))/var(--hud));transform:scale(var(--hud));transform-origin:0 100%;bottom:0;height:calc(58px + env(safe-area-inset-bottom)*.5);display:flex}
+#tray{position:absolute;z-index:2;left:var(--col);width:calc((100% - var(--col) - var(--droite))/var(--hud));transform:scale(var(--hud));transform-origin:0 100%;bottom:0;height:calc(58px + var(--sb,env(safe-area-inset-bottom))*.5);display:flex}
 #pencils{flex:1;display:flex;overflow:auto hidden;scrollbar-width:none;overscroll-behavior:contain;padding:0 10px;
   -webkit-mask:linear-gradient(90deg,#0000,#000 14px calc(100% - 14px),#0000);mask:linear-gradient(90deg,#0000,#000 14px calc(100% - 14px),#0000)}
 #pencils::-webkit-scrollbar{display:none}
@@ -132,7 +132,7 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 
 /* La pause : une feuille au milieu de l'écran, le dessin assombri derrière */
 #scrim.sombre{z-index:3;background:#2b051699}
-#menu.open{position:fixed;z-index:4;inset:0;margin:auto;height:fit-content;width:min(760px,calc(100% - 2*max(12px,env(safe-area-inset-left),env(safe-area-inset-right))));max-height:calc(100% - 16px);display:grid;grid-template-columns:minmax(200px,5fr) minmax(0,9fr);gap:6px 22px;padding:11px 18px;border-radius:22px;outline:0}#menu .choses{gap:2px}
+#menu.open{position:fixed;z-index:4;inset:0;margin:auto;height:fit-content;width:min(760px,calc(100% - 2*max(12px,var(--sg,env(safe-area-inset-left)),var(--sd,env(safe-area-inset-right)))));max-height:calc(100% - 16px);display:grid;grid-template-columns:minmax(200px,5fr) minmax(0,9fr);gap:6px 22px;padding:11px 18px;border-radius:22px;outline:0}#menu .choses{gap:2px}
 #menu.open{background:linear-gradient(var(--menu) 0 0),var(--table)}
 #menu #finish{background:var(--press);color:var(--ink)}
 #menu h2{margin:0 0 2px;font-size:25px;line-height:1.1}#menu h3{margin:0 6px;font-size:13px;opacity:.75}
@@ -164,23 +164,17 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 :is(#outils,#top,#tray){transition:opacity .2s .25s}
 .busy :is(#outils,#top,#tray){opacity:.1;transition:opacity .12s .06s}.busy :is(#outils,#top,#tray),.busy :is(#outils,#top,#tray) *{pointer-events:none!important}
 
-/* Un téléphone debout : le jeu attend qu'on le tourne */
-#tourne{display:none}
-@media(orientation:portrait) and (max-width:599px){
-  #tourne{position:fixed;inset:0;z-index:9;display:grid;align-content:center;justify-items:center;gap:6px;padding:24px;background:var(--table);text-align:center;touch-action:none}
-  #tourne svg{width:190px;fill:none;stroke:var(--ink);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}#tourne .tel rect{fill:var(--sheet);stroke:#4a0a24}#tourne .tel path{stroke:#4a0a24}#tourne .coeur{fill:#e2302b;stroke:none!important}
-  #tourne .tel{transform-origin:60px 60px;animation:tourne 2.6s ease-in-out infinite}#tourne p{margin:10px 0 0;max-width:20em;font-size:16px}
-  #ask,#oter,.gal-grand,.bou-essai{display:none!important}}
-@keyframes tourne{0%,20%{transform:none}50%,80%{transform:rotate(90deg)}100%{transform:none}}
+/* Un téléphone debout : voir couche.html */
+#retourne{display:none}.penche #retourne{display:flex;align-items:center;gap:8px;padding:0 6px;font-size:15px;font-weight:600}
 
 /* Fin */
 #done{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;
-  padding:calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px)}
+  padding:calc(var(--sh,env(safe-area-inset-top)) + 20px) 20px calc(var(--sb,env(safe-area-inset-bottom)) + 20px)}
 #frame img{display:block;max-width:min(100%,560px);max-height:58vh;max-height:58dvh;border-radius:4px;background:#fff;transform:rotate(-1.5deg);margin:auto;-webkit-touch-callout:default}
 #done p{margin:0 0 8px;max-width:34em}
 @media(orientation:landscape) and (max-height:500px){
   #done:not([hidden]){display:grid;grid-template-columns:minmax(0,54vw) minmax(232px,1fr);grid-template-rows:1fr auto auto 1fr;justify-content:center;gap:8px 32px;
-    padding:calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 20px)}
+    padding:calc(var(--sh,env(safe-area-inset-top)) + 10px) calc(var(--sd,env(safe-area-inset-right)) + 20px) calc(var(--sb,env(safe-area-inset-bottom)) + 10px) calc(var(--sg,env(safe-area-inset-left)) + 20px)}
   #frame{grid-row:1/-1;align-self:center}#frame img{max-width:min(100%,54vw);max-height:84vh;max-height:84dvh}#doneTitle{align-self:end}#done .row{align-self:start}#done p{margin:0}}
 .star{display:inline-block;width:34px;height:34px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
 .star.on{fill:#ffc914;stroke:#4a0a24}
@@ -188,7 +182,7 @@ h1 text{stroke-linecap:round;stroke-linejoin:round}
 dialog{border:0;border-radius:18px;padding:22px;max-width:min(360px,calc(100vw - 32px));background:var(--sheet);color:#4a0a24;text-align:center}
 dialog .solid{background:#4a0a24;color:#fff}dialog button:active{background:#ffc4d5}
 dialog::backdrop{background:#4a0a2488}
-#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:5;transform:translateX(-50%);margin:0;padding:10px 18px;border-radius:14px;background:#4a0a24;color:#fff;width:max-content;max-width:calc(100vw - 32px);text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast{position:fixed;left:50%;bottom:calc(var(--sb,env(safe-area-inset-bottom)) + 76px);z-index:5;transform:translateX(-50%);margin:0;padding:10px 18px;border-radius:14px;background:#4a0a24;color:#fff;width:max-content;max-width:calc(100vw - 32px);text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}.full,#tourne .tel{animation:none!important}#tourne .tel{transform:rotate(90deg)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.full{animation:none!important}}
 #perso{max-width:min(560px,calc(100vw - 24px));padding:16px 22px}

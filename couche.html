@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Calque</title>
+<!-- Le jeu, toujours à l'horizontale. iOS ne laisse aucun site bloquer la rotation : quand le téléphone est debout, c'est le jeu qui se couche,
+     dans un cadre tourné d'un quart de tour. Dedans, tout se passe comme sur un écran large : tailles, doigts et styles n'en savent rien.
+     index.html vient ici de lui-même sur un téléphone debout, et l'on y reste ensuite, même si l'écran tourne. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ff9ab8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#4a0d29" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Calque">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+html,body{position:fixed;inset:0;margin:0;overflow:hidden;overscroll-behavior:none;background:#ff9ab8;touch-action:none}
+iframe{position:absolute;left:50%;top:50%;border:0;background:#ff9ab8;transform-origin:50% 50%}
+#marges{position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#envers{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+#envers button{position:absolute;display:flex;align-items:center;gap:8px;transform:translate(-50%,-50%);min-height:46px;padding:0 18px;border:0;border-radius:23px;background:#4a0a24;color:#fff;font:600 16px ui-rounded,"SF Pro Rounded",system-ui,sans-serif;white-space:nowrap;pointer-events:auto;touch-action:manipulation;transition:opacity .4s}
+#envers svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-color-scheme:dark){html,body,iframe{background:#4a0d29}}
+</style>
+</head>
+<body>
+<iframe src="./?couche" title="Calque" allow="autoplay; web-share; fullscreen"></iframe>
+<div id="envers" hidden><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>À l’envers ? Retourne l’écran</button></div>
+<div id="marges"></div>
+<script>
+// sens : 1, le haut du téléphone à gauche ; -1, à droite. On ne peut pas le deviner sans demander l'accès aux capteurs : un bouton le retourne.
+const cadre = document.querySelector('iframe'), envers = document.getElementById('envers'); let sens = 1, dit = false, fin = 0;
+// Le bouton ne se propose que la toute première fois ; ensuite, il est dans la pause.
+const garde = () => { try { localStorage.setItem('calque-sens', sens); } catch {} }, cache = ms => { clearTimeout(fin); fin = setTimeout(() => { envers.hidden = true; garde(); }, ms); };
+try { const s = localStorage.getItem('calque-sens'); dit = s !== null; sens = s === '-1' ? -1 : 1; } catch {}
+function pose() {
+  const W = innerWidth, H = innerHeight, debout = H > W && W < 600, a = debout ? 90 * sens : 0, s = cadre.style, m = getComputedStyle(document.getElementById('marges')), [h, d, b, g] = ['Top', 'Right', 'Bottom', 'Left'].map(c => m['padding' + c]);
+  s.width = (debout ? H : W) + 'px'; s.height = (debout ? W : H) + 'px'; s.transform = `translate(-50%,-50%) rotate(${a}deg)`;
+  // L'encoche et la barre du bas, vues du cadre : haut, droite, bas, gauche.
+  const r = cadre.contentDocument?.documentElement, l = a === 90 ? [d, b, g, h] : a === -90 ? [g, h, d, b] : [h, d, b, g];
+  if (r) { l.forEach((v, i) => r.style.setProperty('--s' + 'hdbg'[i], v)); r.classList.toggle('penche', debout); }
+  // Le bouton, au bas de l'écran couché : le bord gauche du téléphone, ou le droit.
+  envers.style.transform = `rotate(${a}deg)`; envers.firstChild.style.top = W / 2 - 40 + 'px'; if (!debout) envers.hidden = true; else if (!dit) { dit = true; envers.hidden = false; cache(7000); }
+}
+function retourne() { sens = -sens; garde(); pose(); }
+envers.firstChild.onclick = () => { retourne(); cache(4000); };
+cadre.onload = () => { pose(); cadre.contentDocument?.addEventListener('pointerdown', () => { if (!envers.hidden) cache(600); }, { capture: true }); }; addEventListener('resize', pose); addEventListener('orientationchange', () => setTimeout(pose, 250)); pose();
+for (const n of ['gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
+</script>
+</body>
+</html>

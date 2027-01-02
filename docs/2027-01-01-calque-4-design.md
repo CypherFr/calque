@@ -105,3 +105,7 @@ Fait. Contrat :
 - En guidé, le seau ne remplit que l'intérieur d'un contour tracé à la main sur la forme (`Drawing.tour` : au moins 88 % du tour, pas de trou de plus de 6 %). `remplit` dessine ces traits à part et remplit ce qu'ils entourent (`Pot.zone` avec `clos`) : la couleur va jusqu'au trait, un peu dedans ou un peu dehors, et au fond des coins. Sans contour, le jeu le dit et rend le pinceau.
 - En libre sur un modèle, la zone doit aussi être fermée par son propre trait. Sur une page blanche, le seau peut encore peindre le fond.
 - Les miettes comblées à la fin ne sortent plus de la forme (`q.r`).
+
+## 16. Toujours à l'horizontale (demande du client ; remplace l'écran « Tourne ton téléphone »)
+- iOS ne laisse pas un site bloquer la rotation. Sur un téléphone debout (ou à la rotation verrouillée), `index.html` passe à `couche.html`, qui montre le jeu dans un `iframe` de même origine tourné d'un quart de tour : tailles, doigts, styles et requêtes média y sont ceux d'un écran large, sans rien changer au jeu. On y reste ensuite, même si l'écran tourne.
+- Les marges de l'encoche sont passées au cadre (`--sh`, `--sd`, `--sb`, `--sg`, avec `env()` par défaut). Le sens (`calque-sens`) se retourne par un bouton, proposé une fois puis rangé dans la pause.

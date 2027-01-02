@@ -5,6 +5,8 @@
 <title>Calque</title>
 <meta name="claude:search" content="Calque est un jeu de dessin en français, sans pub, pour iPhone et iPad. On choisit un modèle (cœur, chat, visage, fusée…), on suit le contour de chaque forme, qui se remplit de couleur et se pose sur la précédente, puis on ajoute ses détails et on garde le dessin. Mode libre et page blanche. Fond rose, feuilles blanches et crayons de couleur. Tracing and drawing game, solo.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<script>// Un téléphone debout : le jeu s'affiche couché, voir couche.html. Revu plus tard, si l'écran n'avait pas encore sa taille.
+const DEBOUT = matchMedia('(orientation:portrait) and (max-width:599px)'), couche = () => { if (self === top && DEBOUT.matches) location.replace('couche.html'); }; couche(); addEventListener('DOMContentLoaded', couche);</script>
 <meta name="theme-color" content="#ff9ab8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#4a0d29" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -86,7 +88,8 @@
         <button id="loupeBtn" role="switch" aria-checked="true">Avec le doigt<i></i></button>
         <button id="styletBtn" role="switch" aria-checked="false">Avec le stylet<i></i></button></section>
       <section aria-labelledby="regEcran"><h3 id="regEcran">Écran</h3>
-        <div class="reglage" id="tailleHud"><span aria-hidden="true">Taille des boutons</span></div></section>
+        <div class="reglage" id="tailleHud"><span aria-hidden="true">Taille des boutons</span></div>
+        <button id="retourne"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>Retourner l’écran</button></section>
     </div>
     <dl><div><dt>Deux doigts</dt><dd>zoomer, déplacer, tourner</dd></div><div><dt>Toucher à deux doigts</dt><dd>annuler</dd></div><div><dt>Toucher à trois doigts</dt><dd>rétablir</dd></div></dl>
   </div>
@@ -126,13 +129,6 @@
   <div class="row"><button id="oteOui" class="solid">Supprimer</button><button id="oteNon">Garder</button></div>
 </dialog>
 <p id="toast" role="status"></p>
-
-<!-- Un téléphone debout : le jeu se joue à l'horizontale. Rien n'est perdu dessous. -->
-<div id="tourne" role="status">
-  <svg viewBox="0 0 120 120" aria-hidden="true"><path class="fleche" d="M20 42A46 46 0 0 1 60 14M50 6l11 8-9 10M100 78a46 46 0 0 1-40 28M70 114l-11-8 9-10"/><g class="tel"><rect x="40" y="22" width="40" height="76" rx="8"/><path d="M55 30h10"/><path class="coeur" d="M60 74c-8-5.5-11-9.5-11-13.5a5.5 5.5 0 0 1 11-2 5.5 5.5 0 0 1 11 2c0 4-3 8-11 13.5z"/></g></svg>
-  <h2>Tourne ton téléphone</h2>
-  <p>Rien ne bouge ? Désactive le verrouillage de l’orientation dans le centre de contrôle.</p>
-</div>
 
 <script src="engine.js"></script>
 <script src="pinceaux.js"></script>

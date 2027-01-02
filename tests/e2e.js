@@ -13,7 +13,7 @@ const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 async function lance(b, name, opts, f) {
   const server = http.createServer((q, r) => {
-    const f = path.join(APP, q.url === '/' ? 'index.html' : q.url.split('?')[0]);
+    const f = path.join(APP, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]);
     if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { 'content-type': TYPE[f.split('.').pop()] || 'text/plain' }); r.end(fs.readFileSync(f));
   });
@@ -80,7 +80,7 @@ async function lance(b, name, opts, f) {
     pipette: async () => { await p.tap('#colorBtn'); await p.tap('[data-tool=pipette]'); },
     async step(label, f) { const t = Date.now(); await f(); console.log(`ok  ${name} : ${label} (${((Date.now() - t) / 1000).toFixed(1)} s)`); }
   };
-  try { await p.goto(url); await p.waitForSelector('.sheet'); await f(T); assert.deepEqual(errors, []); }
+  try { await p.goto(url); if (opts !== DEBOUT) await p.waitForSelector('.sheet'); await f(T); assert.deepEqual(errors, []); }
   catch (e) { if (OUT) await p.screenshot({ path: `${OUT}/echec-${name}.png` }).catch(() => {}); e.message = `[${name}] ${e.message}`; throw e; }
   finally { await ctx.close(); server.closeAllConnections(); server.close(); }
 }
@@ -122,12 +122,7 @@ parcours.guide = [COUCHE, async ({ p, menu, ferme, couleur, pipette, stroke, tou
   await step('fermer et rouvrir reprend à la même forme', async () => {
     const n = await dark('ink'); await p.waitForTimeout(200); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); assert.equal(await status(), await ou(4)); assert.ok(Math.abs(await dark('ink') - n) < n * .01);
   });
-  await step('debout, le téléphone demande à être tourné ; rien n’est perdu, même un trait en cours', async () => {
-    const n = await dark('ink'), g = await guide(3); assert.equal(await p.isVisible('#tourne'), false); await p.setViewportSize(DEBOUT.viewport); await p.waitForTimeout(300); await shot('4-debout');
-    assert.ok(await p.isVisible('#tourne')); assert.equal(await p.evaluate(() => document.elementFromPoint(40, 200).closest('#tourne') !== null), true, 'ne couvre pas tout'); await p.setViewportSize(COUCHE.viewport); await p.waitForTimeout(300); assert.equal(await p.isVisible('#tourne'), false); assert.ok(Math.abs(await dark('ink') - n) < n * .01);
-    await touch('touchStart', g[0]); for (const q of g.slice(1)) await touch('touchMove', q); await p.setViewportSize(DEBOUT.viewport); await p.waitForTimeout(300); await touch('touchEnd'); await p.setViewportSize(COUCHE.viewport); await p.waitForTimeout(300);
-    assert.equal(await status(), await ou(5)); await stroke(await guide(4)); assert.equal(await status(), await ou(6));
-  });
+  await step('un trait après l’autre, jusqu’ici', async () => { await stroke(await guide(3)); await stroke(await guide(4)); assert.equal(await status(), await ou(6)); });
   await step('modèle terminé : les formes se superposent, et l’on ombre par-dessus', async () => {
     for (let i = 5; i < N; i++) await stroke(await guide(i)); assert.match(await status(), /^Réussi à \d+ %/); await shot('5-fini');
     for (let i = 0; i < N; i++) { const q = await dedans(i, N); if (q) assert.ok(proche(await pixel('ink', q[0], q[1]), q[2]), `élément ${i} : ${await pixel('ink', q[0], q[1])} au lieu de ${q[2]}`); }
@@ -770,6 +765,25 @@ parcours.pause = [COUCHE, async ({ p, menu, ferme, touch, stroke, guide, status,
     const mesure = () => p.evaluate(() => { const r = e => document.getElementById(e).getBoundingClientRect(), o = r('outils'), t = r('top'); return { b: r('menuBtn').width, bas: o.bottom, droite: t.right, col: t.left - o.right }; }); const a = await mesure(); assert.ok(Math.abs(a.b - 44) < .6, a.b);
     await p.tap('#menuBtn'); await glisse('#gros', 1); await ferme(); await wait(400); const g = await mesure(); assert.ok(g.b > 54, g.b); assert.ok(g.bas <= 390 && g.droite <= 844 && g.col >= 0, JSON.stringify(g)); await shot('91-gros'); const s = await status(); await stroke(await guide(2)); assert.notEqual(await status(), s); await p.tap('#undo');
     await p.tap('#menuBtn'); await glisse('#gros', 0); await ferme(); await wait(400); assert.ok((await mesure()).b < 37); await shot('92-petit'); await stroke(await guide(2)); assert.match(await status(), /^Forme 4/); await wait(400); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); assert.ok((await mesure()).b < 37); await p.tap('#menuBtn'); await glisse('#gros', .33); await ferme(); await menu('#back');
+  });
+}];
+// Un téléphone debout, ou dont la rotation est verrouillée : le jeu s'affiche couché, et tout y marche.
+parcours.couche = [DEBOUT, async ({ p, touch, shot, step }) => {
+  const W = DEBOUT.viewport.width, H = DEBOUT.viewport.height, f = () => p.frames().find(f => /\?couche/.test(f.url())), pret = async () => { await p.waitForSelector('iframe'); for (let i = 0; i < 80 && !f(); i++) await wait(50); };
+  let sens = 1; const ecran = ([x, y]) => sens > 0 ? [W - y, x] : [y, H - x], trace = async l => { await touch('touchStart', ecran(l[0])); for (const q of l.slice(1)) touch('touchMove', ecran(q)); await touch('touchEnd'); };
+  const chemin = i => f().evaluate(i => zigzag(MODELS.find(m => m.id === 'chat').strokes[i], finesse(i)), i), status = () => f().textContent('#statusText');
+  await step('l’accueil est couché, à la bonne taille, et se touche', async () => {
+    await pret(); await f().waitForSelector('.sheet'); await wait(900); assert.match(p.url(), /couche\.html$/); assert.deepEqual(await f().evaluate(() => [innerWidth, innerHeight]), [H, W]); assert.ok(await p.isVisible("#envers button")); await shot("100-couche-accueil"); await f().tap('[data-id=chat]'); await wait(500); assert.match(await status(), /^Forme 1/); await shot('101-couche-dessin');
+  });
+  await step('on dessine où l’on touche, on zoome, et la pause tient', async () => {
+    await trace(await chemin(0)); assert.match(await status(), /^Forme 2/); const [a, b] = [ecran([H / 2 - 40, W / 2]), ecran([H / 2 + 40, W / 2])], [c, d] = [ecran([H / 2 - 120, W / 2]), ecran([H / 2 + 120, W / 2])]; await touch('touchStart', a); await touch('touchStart', a, b); await touch('touchMove', c, d); await touch('touchEnd'); await wait(300); assert.equal(await f().isVisible('#resetView'), true); await f().tap('#resetView'); await wait(300); await f().tap('#menuBtn'); await wait(150); await shot('102-couche-pause'); assert.ok(await f().isVisible('#retourne'));
+  });
+  await step('tenu dans l’autre sens, l’écran se retourne, et le jeu s’en souvient', async () => {
+    await f().evaluate(() => document.getElementById('retourne').click()); sens = -1; await wait(100); await f().tap('#reprendre'); await trace(await chemin(1)); assert.match(await status(), /^Forme 3/); await shot('103-couche-envers'); await wait(300); await p.reload(); await pret(); await f().waitForSelector('#draw:not([hidden])'); await wait(300); assert.match(await status(), /^Forme 3/); await trace(await chemin(2)); assert.match(await status(), /^Forme 4/);
+  });
+  await step('l’écran tourne pour de bon : le jeu reste droit, sans rien perdre ; et depuis un téléphone couché, redresser garde le trait', async () => {
+    await p.setViewportSize({ width: 844, height: 390 }); await wait(300); assert.deepEqual(await f().evaluate(() => [innerWidth, innerHeight]), [844, 390]); assert.match(await status(), /^Forme 4/); assert.equal(await f().isVisible('#menuBtn'), true);
+    await p.goto(p.url().replace('couche.html', '')); await p.waitForSelector('#draw:not([hidden])'); await wait(300); assert.equal(p.frames().length, 1); const q = await p.evaluate(() => zigzag(MODELS.find(m => m.id === 'chat').strokes[3], finesse(3))); await touch('touchStart', q[0]); for (const k of q.slice(1)) touch('touchMove', k); await wait(200); await p.setViewportSize(DEBOUT.viewport); await p.waitForURL(/couche\.html$/); await touch('touchEnd').catch(() => {}); await pret(); await f().waitForSelector('#draw:not([hidden])'); await wait(400); assert.match(await status(), /^Forme 5/);
   });
 }];
 // Deux doigts tournent la feuille : le dessin suit les doigts, tout marche penché, et la feuille se redresse.

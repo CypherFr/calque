@@ -9,7 +9,7 @@ html:root #home.acc-noir.accueil{--bande:rgba(255,255,255,.09);--table:#1b2150;-
 .acc-cache{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
 /* La colonne : un voile de papier calque, et des ronds découpés */
-.acc-colonne{position:sticky;z-index:3;top:0;flex:none;align-self:flex-start;display:flex;flex-direction:column;justify-content:space-evenly;width:calc(var(--col) + env(safe-area-inset-left));height:100vh;height:100dvh;padding:4px 6px calc(env(safe-area-inset-bottom)*.5 + 4px) env(safe-area-inset-left);isolation:isolate;color:var(--ink)}
+.acc-colonne{position:sticky;z-index:3;top:0;flex:none;align-self:flex-start;display:flex;flex-direction:column;justify-content:space-evenly;width:calc(var(--col) + var(--sg,env(safe-area-inset-left)));height:100vh;height:100dvh;padding:4px 6px calc(var(--sb,env(safe-area-inset-bottom))*.5 + 4px) var(--sg,env(safe-area-inset-left));isolation:isolate;color:var(--ink)}
 .acc-colonne::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--bande);clip-path:polygon(0 0,calc(100% - 2px) 0,100% 31%,calc(100% - 6px) 58%,calc(100% - 1px) 100%,0 100%)}
 .accueil .acc-colonne button{display:grid;justify-items:center;align-content:center;gap:3px;width:100%;min-height:68px;padding:0;color:inherit;text-align:center;font-size:12.5px;font-weight:600;line-height:1.2}
 .acc-rond{display:grid;place-items:center;width:52px;height:52px;background:#ffdbe6;border-radius:49% 51% 47% 53%/52% 48% 54% 46%;transition:transform .12s}
@@ -24,7 +24,7 @@ html:root #home.acc-noir.accueil{--bande:rgba(255,255,255,.09);--table:#1b2150;-
 .accueil header::before{content:"";position:absolute;inset:0 0 -5px;z-index:-1;background:var(--table);clip-path:polygon(0 0,100% 0,100% calc(100% - 4px),71% 100%,38% calc(100% - 5px),0 calc(100% - 1px))}
 .accueil h1{flex:none;width:112px;margin:0 0 0 -3px}.accueil h1 svg{overflow:visible}
 .accueil:not(.acc-arrive) .full{animation:none}
-.acc-etiquettes{flex:1;display:flex;gap:8px;overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding:5px calc(max(var(--marge),env(safe-area-inset-right)) + 20px) 5px 6px;
+.acc-etiquettes{flex:1;display:flex;gap:8px;overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding:5px calc(max(var(--marge),var(--sd,env(safe-area-inset-right))) + 20px) 5px 6px;
   -webkit-mask:linear-gradient(90deg,#0000,#000 8px calc(100% - 44px),#0000);mask:linear-gradient(90deg,#0000,#000 8px calc(100% - 44px),#0000)}
 .acc-etiquettes::-webkit-scrollbar{display:none}
 .accueil .acc-etiquette{position:relative;isolation:isolate;flex:none;display:flex;align-items:center;gap:7px;padding:0 14px;font-size:16px;font-weight:700;white-space:nowrap}
@@ -37,8 +37,8 @@ html:root #home.acc-noir.accueil{--bande:rgba(255,255,255,.09);--table:#1b2150;-
 
 /* Les cartes : l'illustration découpée sur son papier */
 .acc-contenu{flex:1;display:flex;flex-direction:column}
-.acc-contenu section{position:relative;padding:8px max(var(--marge),env(safe-area-inset-right)) 12px var(--marge)}
-.acc-contenu section:last-child{flex:1;padding-bottom:calc(env(safe-area-inset-bottom) + 24px)}
+.acc-contenu section{position:relative;padding:8px max(var(--marge),var(--sd,env(safe-area-inset-right))) 12px var(--marge)}
+.acc-contenu section:last-child{flex:1;padding-bottom:calc(var(--sb,env(safe-area-inset-bottom)) + 24px)}
 .acc-contenu h2:not(.acc-cache){display:flex;align-items:center;gap:10px;font-size:22px;line-height:2}
 .acc-grille{display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));gap:16px var(--jeu)}
 .acc-n3 .acc-grille,.acc-nuit .acc-grille{--c:var(--c3)}
@@ -87,7 +87,7 @@ html:root #home.acc-noir.accueil{--bande:rgba(255,255,255,.09);--table:#1b2150;-
 .acc-nuit{--ink:#fff3c9;margin-top:40px;background:#1b2150;color:#fff3c9}
 .acc-noir .acc-nuit{margin-top:0}
 .acc-bord{position:absolute;bottom:calc(100% - 1px);left:0;width:100%;height:36px}
-.acc-ciel{position:absolute;top:-10px;right:max(var(--marge),env(safe-area-inset-right));width:130px}
+.acc-ciel{position:absolute;top:-10px;right:max(var(--marge),var(--sd,env(safe-area-inset-right)));width:130px}
 .acc-contenu .acc-nuit h2{font-size:28px}.acc-noir .acc-nuit h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .acc-tableau .acc-papier::before{content:none}.accueil .acc-tableau:not(.acc-dessin) .acc-vue{width:100%}
 .acc-tableau.acc-dessin .acc-papier{background:#39479a}
@@ -104,9 +104,9 @@ html:root #home.acc-noir.accueil{--bande:rgba(255,255,255,.09);--table:#1b2150;-
 /* Tablette : le titre prend sa propre ligne */
 @media(min-width:700px) and (min-height:600px){
   #home.accueil{--col:124px;--marge:32px;--jeu:24px;--tete:164px}
-  .accueil header{flex-wrap:wrap;gap:0;align-content:center;top:-92px;padding-top:env(safe-area-inset-top)}.accueil h1{width:180px;margin-right:100%}
+  .accueil header{flex-wrap:wrap;gap:0;align-content:center;top:-92px;padding-top:var(--sh,env(safe-area-inset-top))}.accueil h1{width:180px;margin-right:100%}
   .acc-etiquettes{margin-left:-6px}.accueil .acc-etiquette{font-size:18px;min-height:48px;padding:0 17px}
-  .acc-colonne{justify-content:flex-start;gap:26px;padding-top:calc(env(safe-area-inset-top) + 30px)}.accueil .acc-colonne button{font-size:15px;gap:6px}.acc-rond{width:78px;height:78px}.acc-rond svg{width:52px;height:52px}.accueil .acc-colonne .acc-rond canvas{width:54px;height:54px}
+  .acc-colonne{justify-content:flex-start;gap:26px;padding-top:calc(var(--sh,env(safe-area-inset-top)) + 30px)}.accueil .acc-colonne button{font-size:15px;gap:6px}.acc-rond{width:78px;height:78px}.acc-rond svg{width:52px;height:52px}.accueil .acc-colonne .acc-rond canvas{width:54px;height:54px}
   .acc-grille{gap:26px var(--jeu)}.acc-contenu h2:not(.acc-cache){font-size:30px}.acc-contenu .acc-nuit h2{font-size:38px}.acc-ciel{width:200px}
   .accueil .sheet b{font-size:18px}.acc-info,.accueil .sheet small{font-size:16px}.accueil .acc-etoiles .star{width:38px;height:38px}}
 @media(min-width:700px) and (orientation:portrait){#home.accueil{--c:3;--c3:2;--col:112px;--marge:24px;--jeu:20px}}
