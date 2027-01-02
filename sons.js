@@ -5,6 +5,7 @@
 //   sons.forme(rang, total)                                une forme vient d'être remplie : la rang-ième (à partir de 0) sur total
 //   sons.fini(etoiles), sons.clic()                        la mélodie de fin ; un petit toc de bouton
 //   sons.actif = false                                     coupe tout, tout de suite
+//   sons.volume = .5                                       de 0 à 1
 // Aucune méthode ne lève d'erreur : sans Web Audio, le jeu est simplement muet.
 (function (root) {
   // Cinq notes qui vont toujours bien ensemble (sol pentatonique), sur deux octaves.
@@ -32,7 +33,7 @@
   }
 
   // contexte : pour les tests.
-  function create({ actif = true, contexte = () => new AudioContext({ latencyHint: 'interactive' }) } = {}) {
+  function create({ actif = true, volume = 1, contexte = () => new AudioContext({ latencyHint: 'interactive' }) } = {}) {
     let ctx = null, bus = null, voix = null, lisse, grain, appel = -1e9, vu = -1, compte = 0, dernier = -1;
 
     // Seul un vrai toucher a le droit de lancer le son sur iPhone.
@@ -57,7 +58,7 @@
     // Lance f(heure), si le son est en marche ou vient d'être demandé.
     function joue(f) {
       if (!actif || !ctx || document.hidden || (ctx.state !== 'running' && performance.now() - appel > 400)) return;
-      try { if (!bus) { bus = ctx.createGain(); bus.connect(ctx.destination); } f(ctx.currentTime); } catch {}
+      try { if (!bus) { bus = ctx.createGain(); bus.gain.value = borne(volume) ** 1.5; bus.connect(ctx.destination); } f(ctx.currentTime); } catch {}
     }
     // Une lame de bois frappée doucement : un son pur, et un éclat plus aigu qui s'éteint aussitôt.
     function note(t, f, force, duree) {
@@ -90,6 +91,8 @@
     return {
       get actif() { return actif; },
       set actif(v) { if (!!v === actif) return; actif = !!v; if (actif) eveille(); else endort(); },
+      get volume() { return volume; },
+      set volume(v) { volume = borne(v); try { bus?.gain.setTargetAtTime(volume ** 1.5, ctx.currentTime, .03); } catch {} },
       trace(vitesse, pinceau) {
         joue(t => {
           if (voix && voix.pinceau !== pinceau) silence();

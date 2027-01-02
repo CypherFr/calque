@@ -12,7 +12,7 @@ const dpr = () => { const s = $('stage'), p = $('paper'), q = p.clientWidth * p.
 
 /* ---------- Réglages, gardés d'une fois sur l'autre ---------- */
 // sizes : position de la réglette (0..1) pour chaque pinceau, et pour la gomme.
-const prefs = { brush: 'stylo', sizes: {}, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, recent: [], keepLines: true, lissage: .6, dernier: '', aide: true, loupe: true, sons: true, loupeVue: false, gestesVus: false };
+const prefs = { brush: 'stylo', sizes: {}, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, recent: [], keepLines: true, lissage: .6, dernier: '', aide: true, loupe: true, sons: true, musique: true, volSons: .8, volMusique: .5, loupeStylet: false, taille: 1 / 3, loupeVue: false, gestesVus: false };
 try {
   const o = JSON.parse(localStorage.getItem('calque')) || {};
   for (const k in prefs) if (typeof o[k] === typeof prefs[k] && Array.isArray(o[k]) === Array.isArray(prefs[k])) prefs[k] = o[k];
@@ -330,7 +330,7 @@ function refresh() {
   const d = doc(), { ancien } = d, on = guiding(), total = current.strokes.length, whole = complete(current, d), n = d.guided.length, i = on ? d.next(total) : -1;
   if (on && prefs.auto) autoColor = Couleurs.trait(current, i);
   hud.set({
-    tool, brush: prefs.brush, size: size(), opacity: prefs.opacity, color: prefs.color, auto: prefs.auto, autoColor, recent: prefs.recent, loupe: prefs.loupe, lissage: prefs.lissage, aide: prefs.aide, sons: prefs.sons, guide: on, calques: d.calques, actif: d.actif,
+    tool, brush: prefs.brush, size: size(), opacity: prefs.opacity, color: prefs.color, auto: prefs.auto, autoColor, recent: prefs.recent, loupe: prefs.loupe, lissage: prefs.lissage, aide: prefs.aide, sons: prefs.sons, musique: prefs.musique, volSons: prefs.volSons, volMusique: prefs.volMusique, loupeStylet: prefs.loupeStylet, taille: prefs.taille, guide: on, calques: d.calques, actif: d.actif,
     hasModel: total > 0, importe: !!current.importe, free: d.free, whole, ancien, ghost, keepLines: prefs.keepLines, canUndo: d.canUndo, canRedo: d.canRedo, canClear: d.touche,
     reel: on ? finesse(i) * place(d).k / Hud.width(prefs.brush, prefs.sizes[prefs.brush] ?? Hud.sizeOf(prefs.brush)) : 1,      // pour que l'aperçu montre la vraie épaisseur
     status: whole ? `Réussi à ${d.average} %. ${ancien ? 'Continue comme tu veux !' : 'Ajoute des ombres et des détails !'}` : on ? `${current.el[i].f ? 'Forme' : 'Trait'} ${n + 1} sur ${total}` : ancien ? 'Ton dessin d’avant. Continue comme tu veux !' : 'À toi de dessiner',
@@ -457,7 +457,7 @@ function start(pt) {
   if (!current || geste || $('ask').open || $('oter').open) return false;
   if (hud.menuOpen) { hud.closeMenus(); return false; }
   $('note').className = ''; Fete.range(); if (perime && tool !== 'pipette') vite();
-  const d = doc(), eye = pt.type === 'touch' && prefs.loupe; $('toast').classList.remove('show');
+  const d = doc(), eye = pt.type === 'pen' ? prefs.loupeStylet : pt.type === 'touch' && prefs.loupe; $('toast').classList.remove('show');
   geste = { tool, pt, auto: autoColor };
   if (d.caches.includes(d.actif) && tool !== 'pipette') { geste.cache = true; d.montre(d.actif); presque = null; vite(); refresh(); }      // on ne dessine pas sur un calque caché
   if (tool === 'pipette') geste.c = prise(pt);
@@ -649,13 +649,16 @@ const calls = {
     if (p.auto && !prefs.auto && !guiding()) autoColor = prefs.color;      // on quitte une couleur choisie à la main : Auto part d'elle
     if (p.size !== undefined) prefs.sizes[sizeKey()] = p.size;
     if (p.tool) tool = p.tool;
-    for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe', 'lissage', 'aide', 'sons']) if (p[k] !== undefined) prefs[k] = p[k];
-    if (p.ghost !== undefined) ghost = p.ghost; if (p.sons !== undefined) sons.actif = p.sons;
+    for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe', 'lissage', 'aide', 'sons', 'musique', 'volSons', 'volMusique', 'loupeStylet', 'taille']) if (p[k] !== undefined) prefs[k] = p[k];
+    if (p.ghost !== undefined) ghost = p.ghost; if (p.sons !== undefined) sons.actif = p.sons; if (p.musique !== undefined) musique.actif = p.musique; if (p.volSons !== undefined) { sons.volume = p.volSons; essaie(); } if (p.volMusique !== undefined) musique.volume = p.volMusique;
     keepSoon();
+    if (p.taille !== undefined) { refresh(); cale(); return; }
     if (p.free !== undefined) { $('toast').classList.remove('show'); change(d => { d.free = p.free; }); if (!cale()) refait(); if (detaille()) suivante(); } else refresh();
   }
 };
-const sons = Sons.create({ actif: prefs.sons }), hud = Hud.create(calls);
+// Régler le volume des bruitages en fait entendre un.
+let essai = 0; const essaie = () => { const t = performance.now(); if (t - essai > 220) { essai = t; sons.forme(4, 0); } };
+const sons = Sons.create({ actif: prefs.sons, volume: prefs.volSons }), musique = Musique.create({ actif: prefs.musique, volume: prefs.volMusique }), hud = Hud.create(calls);
 $('no').onclick = () => $('ask').close();
 $('yes').onclick = () => { $('ask').close(); change(d => d.clear()); layout(); if (detaille()) suivante(); };
 $('oteNon').onclick = () => $('oter').close();

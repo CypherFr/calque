@@ -370,7 +370,7 @@ const plein = async ({ p, menu, ferme, couleur, pipette, touch, stroke, guide, p
   await step('le modèle guidé se trace', async () => { for (let i = 0; i < 2; i++) await stroke(await guide(i)); assert.match(await status(), /^Forme 3 sur/); });
   await step('les panneaux s’ouvrent à côté de la colonne ; en libre, les crayons reviennent en bas', async () => {
     await p.tap('#brushBtn'); await p.waitForTimeout(150); await shot(`17-${nom}-pinceaux`); await p.tap('[data-brush=pinceau]'); assert.equal(await p.isVisible('#brushes'), false);
-    for (const [b, m] of [['menuBtn', 'menu'], ['colorBtn', 'colors'], ['layersBtn', 'layers']]) { await p.tap('#' + b); await p.waitForTimeout(150); await shot(`18-${nom}-${m}`); const r = await p.locator('#' + m).boundingBox(), c = await p.locator('#outils').boundingBox(); assert.ok(r.x >= c.x + c.width && r.y >= 0 && r.x + r.width <= W && r.y + r.height <= H, m); await ferme(); }
+    for (const [b, m] of [['menuBtn', 'menu'], ['colorBtn', 'colors'], ['layersBtn', 'layers']]) { await p.tap('#' + b); await p.waitForTimeout(150); await shot(`18-${nom}-${m}`); const r = await p.locator('#' + m).boundingBox(), c = await p.locator('#outils').boundingBox(); assert.ok((m === 'menu' || r.x >= c.x + c.width) && r.y >= 0 && r.x + r.width <= W && r.y + r.height <= H, m); await ferme(); }
     await menu('#free'); assert.ok((await p.locator('#tray').boundingBox()).y > H - 120); assert.ok(await p.isVisible('#finish')); await couleur('Rouge');
   });
   await step('on dessine jusque sous les bords du HUD, qui s’efface pendant le trait', async () => {
@@ -734,6 +734,26 @@ parcours.detail = [COUCHE, async ({ p, menu, touch, stroke, suite, status, shot,
     await wait(300); const libre = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => !/^(pan-x|pan-y|none|pan-x pan-y)$/.test(getComputedStyle(e).touchAction)).map(e => e.tagName + '#' + e.id)); assert.deepEqual(libre, []);
     await p.evaluate(() => { window.arrets = []; addEventListener('touchend', e => arrets.push(e.defaultPrevented)); }); const ici = await p.evaluate(() => { for (let x = 90; x < 840; x += 5) for (let y = 20; y < 380; y += 5) if ([0, -9, 9].every(a => [0, -9, 9].every(b => !document.elementFromPoint(x + a, y + b)?.closest('button')))) return [x, y]; }); for (let i = 0; i < 2; i++) { await touch('touchStart', ici); await touch('touchEnd'); } assert.deepEqual(await p.evaluate(() => arrets), [false, true]);
     await p.tap('[data-id=page]'); for (let i = 0; i < 3; i++) await stroke([[300 + 80 * i, 150], [340 + 80 * i, 220]]); await p.tap('#undo'); await p.tap('#undo'); await p.tap('#undo'); assert.ok(await p.isDisabled('#undo'));
+  });
+}];
+// La pause : les réglages de son, de loupe et de taille agissent tout de suite, et l'on s'en souvient.
+parcours.pause = [COUCHE, async ({ p, menu, ferme, touch, stroke, guide, status, shot, step }) => {
+  const garde = () => p.evaluate(async () => { await new Promise(ok => setTimeout(ok, 400)); return JSON.parse(localStorage.getItem('calque')); }), coche = id => p.getAttribute(id, 'aria-checked'), glisse = async (id, v) => { const b = await p.locator(id).boundingBox(); await p.touchscreen.tap(b.x + 22 + (b.width - 44) * v, b.y + b.height / 2); };
+  await step('elle s’ouvre au milieu, arrête le dessin, et Reprendre y ramène', async () => {
+    await p.tap('[data-id=chat]'); await stroke(await guide(0)); await p.tap('#menuBtn'); await wait(100); await shot('90-pause'); const b = await p.locator('#menu').boundingBox(); assert.ok(Math.abs(b.x + b.width / 2 - 422) < 3 && b.y >= 0 && b.y + b.height <= 390, JSON.stringify(b)); assert.equal(await p.evaluate(() => { const m = document.getElementById('menu'); return m.scrollHeight - m.clientHeight > 2; }), false, 'il faut défiler');
+    const s = await status(); await p.touchscreen.tap(820, 200); await wait(50); assert.equal(await p.isVisible('#menu'), false); assert.equal(await status(), s); await p.tap('#menuBtn'); await p.tap('#reprendre'); assert.equal(await p.isVisible('#menu'), false); await stroke(await guide(1)); assert.match(await status(), /^Forme 3/);
+  });
+  await step('musique et bruitages : allumés ou non, chacun son volume', async () => {
+    await p.tap('#menuBtn'); assert.deepEqual([await coche('#musiqueBtn'), await coche('#sonsBtn')], ['true', 'true']); await p.tap('#musiqueBtn'); await glisse('#vSon', .2); await glisse('#vMus', .9); const g = await garde(); assert.equal(g.musique, false); assert.ok(Math.abs(g.volSons - .2) < .05 && Math.abs(g.volMusique - .9) < .05, [g.volSons, g.volMusique].join()); await p.tap('#musiqueBtn'); assert.equal((await garde()).musique, true); await ferme();
+  });
+  await step('la loupe au doigt et au stylet se règlent à part', async () => {
+    const on = () => p.evaluate(() => document.getElementById('loupe').classList.contains('on')), stylet = async () => { await p.evaluate(() => { const s = document.getElementById('stage'), e = (t, x, y) => s.dispatchEvent(new PointerEvent(t, { pointerId: 77, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, cancelable: true, pressure: .5 })); e('pointerdown', 400, 200); e('pointermove', 410, 210); }); await wait(80); const r = await on(); await p.evaluate(() => document.getElementById('stage').dispatchEvent(new PointerEvent('pointercancel', { pointerId: 77, pointerType: 'pen', clientX: 410, clientY: 210, bubbles: true }))); return r; };
+    assert.equal(await stylet(), false); await p.tap('#menuBtn'); await p.tap('#styletBtn'); await p.tap('#loupeBtn'); await ferme(); assert.equal(await stylet(), true); await wait(2100); await touch('touchStart', [400, 200]); await wait(80); assert.equal(await on(), false); await touch('touchEnd'); await p.tap('#menuBtn'); await p.tap('#loupeBtn'); await p.tap('#styletBtn'); await ferme();
+  });
+  await step('la taille des boutons : plus grands ou plus petits, tout tient, et l’on dessine toujours juste', async () => {
+    const mesure = () => p.evaluate(() => { const r = e => document.getElementById(e).getBoundingClientRect(), o = r('outils'), t = r('top'); return { b: r('menuBtn').width, bas: o.bottom, droite: t.right, col: t.left - o.right }; }); const a = await mesure(); assert.ok(Math.abs(a.b - 44) < .6, a.b);
+    await p.tap('#menuBtn'); await glisse('#gros', 1); await ferme(); await wait(400); const g = await mesure(); assert.ok(g.b > 54, g.b); assert.ok(g.bas <= 390 && g.droite <= 844 && g.col >= 0, JSON.stringify(g)); await shot('91-gros'); const s = await status(); await stroke(await guide(2)); assert.notEqual(await status(), s); await p.tap('#undo');
+    await p.tap('#menuBtn'); await glisse('#gros', 0); await ferme(); await wait(400); assert.ok((await mesure()).b < 37); await shot('92-petit'); await stroke(await guide(2)); assert.match(await status(), /^Forme 4/); await wait(400); await p.reload(); await p.waitForSelector('#draw:not([hidden])'); assert.ok((await mesure()).b < 37); await p.tap('#menuBtn'); await glisse('#gros', .33); await ferme(); await menu('#back');
   });
 }];
 // Deux doigts tournent la feuille : le dessin suit les doigts, tout marche penché, et la feuille se redresse.

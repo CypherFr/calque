@@ -39,7 +39,7 @@
     const s = { tool: 'pinceau', brush: Engine.BRUSHES[0].id, size: .5, opacity: 1, color: Couleurs.PALETTE[0][1], auto: true, autoColor: Couleurs.PALETTE[0][1],
       recent: [], hasModel: false, free: false, whole: false, guide: false, ghost: 0, keepLines: true, canUndo: false, canRedo: false, canClear: false,
       status: '', bref: '', progress: null, count: '', loupe: true, lissage: .6, aide: true, sons: true, ancien: false, reel: 1, zoom: 1, atHome: true, drawing: false, scale: 0,
-      calques: [{ id: 0, vu: true }], actif: 0 };
+      calques: [{ id: 0, vu: true }], actif: 0, musique: true, volSons: .8, volMusique: .5, loupeStylet: false, taille: 1 / 3 };
     const draw = $('draw'), stage = $('stage'), names = new Map(Couleurs.PALETTE.map(([n, c]) => [c, n]));
     const tint = () => s.auto ? s.autoColor : s.color;
     const change = p => { set(p); h.change?.(p); };
@@ -59,7 +59,7 @@
       el.innerHTML = `<span class="track"></span><i></i><input type="range" aria-label="${name}" min="${min}" max="100"${debout ? ' aria-orientation="vertical"' : ''}>`;
       const input = el.querySelector('input'), put = v => change({ [key]: Math.round(clamp(v, min / 100, 1) * 100) / 100 });
       let held = null;
-      const follow = e => { const r = el.getBoundingClientRect(), m = debout ? 16 : 22; put(min / 100 + (1 - min / 100) * (debout ? (r.bottom - m - e.clientY) / (r.height - 2 * m) : (e.clientX - r.left - m) / (r.width - 2 * m))); preview(el); };
+      const follow = e => { const r = el.getBoundingClientRect(), m = (debout ? 16 : 22) * r.width / el.offsetWidth; put(min / 100 + (1 - min / 100) * (debout ? (r.bottom - m - e.clientY) / (r.height - 2 * m) : (e.clientX - r.left - m) / (r.width - 2 * m))); preview(el); };
       el.addEventListener('pointerdown', e => { if (held !== null || e.button > 0) return; e.preventDefault(); held = e.pointerId; try { el.setPointerCapture(held); } catch {} follow(e); });
       el.addEventListener('pointermove', e => { if (e.pointerId === held) follow(e); });
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, e => { if (e.pointerId === held) { held = null; $('preview').hidden = true; } });
@@ -77,12 +77,12 @@
       g.fillStyle = '#ffdbe5'; g.fillRect(0, 0, 190, h); g.beginPath(); g.arc(95, h / 2, d * e / 2, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#4a0a24'; g.stroke();
       if (e < 1) { g.fillStyle = '#4a0a24'; g.font = '700 20px ui-rounded,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(Math.round(s.size * 100) + ' %', 95, h / 2); }
     }
-    const thick = slider('thick', 'Épaisseur', 0, 'size', true), opac = slider('opac', 'Opacité', 10, 'opacity'), liss = slider('liss', 'Lissage du trait', 0, 'lissage');
-    $('colorBtn').after(thick); document.querySelector('#menu .reglage').append(liss);
+    const thick = slider('thick', 'Épaisseur', 0, 'size', true), opac = slider('opac', 'Opacité', 10, 'opacity'), liss = slider('liss', 'Lissage du trait', 0, 'lissage'), vMus = slider('vMus', 'Volume de la musique', 0, 'volMusique'), vSon = slider('vSon', 'Volume des bruitages', 0, 'volSons'), gros = slider('gros', 'Taille des boutons', 0, 'taille');
+    $('colorBtn').after(thick); document.querySelector('#menu .reglage').append(liss); $('musiqueBtn').after(vMus); $('sonsBtn').after(vSon); $('tailleHud').append(gros);
     $('brushes').append(Object.assign(document.createElement('div'), { className: 'reglage', innerHTML: '<span aria-hidden="true">Opacité</span>' })); $('brushes').lastChild.append(opac);
     const scale = () => s.scale || Math.min(stage.clientWidth, stage.clientHeight) / 1000 * s.zoom;
     function preview(el) {
-      if (el === liss) return;
+      if (![thick, opac].includes(el)) return;
       const box = $('preview'), k = scale(), rub = s.tool === 'gomme', w = width(rub ? 'gomme' : s.brush, s.size) * (rub ? 1 : s.reel), H = clamp(w * k + 34, 62, 170);
       box.hidden = false;
       if (rub) rond(box.firstChild, w * k); else wave(box.firstChild, 190, H, k, { t: s.brush, c: tint(), w, o: s.opacity }, (g, r) => {
@@ -104,10 +104,11 @@
     }
     function toggle(menu, btn, keyboard) {
       if (open?.menu === menu) return closeMenus();
-      closeMenus(); open = { menu, btn };
+      closeMenus(); open = { menu, btn }; $('scrim').classList.toggle('sombre', menu.id === 'menu');
       menu.classList.add('open'); btn.setAttribute('aria-expanded', true); $('scrim').hidden = false;
       if (menu.id === 'brushes') samples(); else if (menu.id === 'colors') swatches(); else if (menu.id === 'layers') calques(true);
-      const c = $('outils').getBoundingClientRect(), b = btn.getBoundingClientRect(), R = parseFloat(getComputedStyle($('top')).right) || 8;
+      if (menu.id === 'menu') { menu.scrollTop = 0; (keyboard ? $('reprendre') : menu).focus?.({ preventScroll: true }); return; }      // la pause est au milieu de l'écran
+      const c = $('outils').getBoundingClientRect(), b = btn.getBoundingClientRect(), R = Math.max(8, innerWidth - $('top').getBoundingClientRect().right);
       // À côté de la colonne ; sous le bouton s'il est dans la ligne du haut, faute de hauteur.
       const haut = !$('outils').contains(btn), left = haut ? clamp(b.right - menu.offsetWidth, c.right + 8, innerWidth) : c.right + 8, y = haut ? b.bottom + 6 : b.top - 8;
       menu.style.left = left + 'px'; menu.style.maxWidth = innerWidth - R - left + 'px'; menu.style.maxHeight = innerHeight - 12 - (haut ? y - 6 : 0) + 'px';
@@ -179,11 +180,14 @@
     $('guided').onclick = () => { change({ free: false }); closeMenus(); };
     $('free').onclick = () => { change({ free: true }); closeMenus(); };
     $('ghost').onclick = () => change({ ghost: (s.ghost + 1) % 3 });
-    for (const [id, cle] of [['keepLines', 'keepLines'], ['aideBtn', 'aide'], ['loupeBtn', 'loupe'], ['sonsBtn', 'sons']]) $(id).onclick = () => change({ [cle]: !s[cle] });
+    for (const [id, cle] of [['keepLines', 'keepLines'], ['aideBtn', 'aide'], ['loupeBtn', 'loupe'], ['styletBtn', 'loupeStylet'], ['sonsBtn', 'sons'], ['musiqueBtn', 'musique']]) $(id).onclick = () => change({ [cle]: !s[cle] });
+    $('reprendre').onclick = closeMenus;
     for (const a of ['undo', 'redo', 'clear', 'oublie', 'finish', 'back', 'resetView']) $(a).onclick = () => { closeMenus(); h[a]?.(); };
     // Quand la hauteur manque, les calques passent dans la ligne du haut, pour que la réglette garde une vraie course.
-    const bas = matchMedia('(max-height:372px)'), range = () => { closeMenus(); if (bas.matches) $('resetView').before($('layersBtn')); else $('outils').append($('layersBtn')); };
-    bas.addEventListener('change', range); addEventListener('resize', closeMenus);
+    // Les boutons à la taille choisie (s.taille, de 0 à 1 : de 0,8 à 1,4 fois), tant que la colonne tient dans la hauteur.
+    let echelle = 0;
+    const range = () => { const H = innerHeight - 12, v = Math.min(.8 + .6 * s.taille, H / 281), serre = H / v < 360; if (echelle === v && !serre === !range.serre) return; echelle = v; range.serre = serre; draw.style.setProperty('--hud', v.toFixed(3)); if (serre) $('resetView').before($('layersBtn')); else $('outils').append($('layersBtn')); };
+    addEventListener('resize', () => { closeMenus(); range(); });
 
     /* ---------- Affichage ---------- */
     let shown = '', seen = '';
@@ -192,7 +196,8 @@
       for (const b of $('outils').querySelectorAll('[data-tool]')) press(b, b.dataset.tool === s.tool);
       draw.dataset.outil = s.tool; draw.classList.toggle('felt', FELT.includes(s.brush)); draw.classList.toggle('busy', s.drawing); draw.classList.toggle('guide', s.guide);
       draw.style.setProperty('--auto', s.autoColor); draw.style.setProperty('--tint', c);
-      thick.show(s.size); opac.show(s.opacity); liss.show(s.lissage);
+      thick.show(s.size); opac.show(s.opacity); liss.show(s.lissage); vMus.show(s.volMusique); vSon.show(s.volSons); gros.show(s.taille); range();
+      $('musiqueBtn').parentNode.classList.toggle('muet', !s.musique); $('sonsBtn').parentNode.classList.toggle('muet', !s.sons);
       for (const [id, on] of [['undo', s.canUndo], ['redo', s.canRedo], ['clear', s.canClear]]) $(id).disabled = !on;
       // Couleurs : une seule est levée, aucune avec la gomme.
       $('colorBtn').classList.toggle('en-auto', s.auto); $('colorBtn').setAttribute('aria-label', `Couleur, ${s.auto ? 'automatique' : names.get(s.color) || s.color}`);
@@ -202,8 +207,8 @@
         if (b) { const x = b.offsetLeft - pencils.offsetLeft; pencils.scrollLeft = clamp(pencils.scrollLeft, x + b.offsetWidth - pencils.clientWidth + 12, x - 12); }
       }
       // Terminer est à portée dès que le modèle n'est plus à suivre ; sinon, il attend dans le menu.
-      const ici = s.guide ? $('menu').firstElementChild : $('top'); if ($('finish').parentNode !== ici) s.guide ? $('clear').before($('finish')) : ici.append($('finish'));
-      for (const [id, on] of [['loupeBtn', s.loupe], ['aideBtn', s.aide], ['sonsBtn', s.sons], ['keepLines', s.keepLines]]) $(id).setAttribute('aria-checked', on);
+      const ici = s.guide ? $('menu').firstElementChild : $('top'); if ($('finish').parentNode !== ici) s.guide ? $('ghost').before($('finish')) : ici.append($('finish'));
+      for (const [id, on] of [['loupeBtn', s.loupe], ['styletBtn', s.loupeStylet], ['aideBtn', s.aide], ['sonsBtn', s.sons], ['musiqueBtn', s.musique], ['keepLines', s.keepLines]]) $(id).setAttribute('aria-checked', on);
       $('aideBtn').hidden = !s.hasModel || s.whole || s.ancien; $('mode').hidden = !s.hasModel || s.whole || s.ancien; $('keepLines').hidden = !(rub && s.ancien);
       $('status').hidden = !s.status || !s.hasModel || freeModel; $('statusText').textContent = s.status; $('statusBref').textContent = s.bref;
       const steps = s.progress !== null && s.progress !== undefined;
@@ -226,7 +231,7 @@
     // Ce que le HUD recouvre : la colonne à gauche ; en haut, la barre de progression ou le mot de la fin, mais pas les boutons des coins ; en bas, les crayons.
     function insets() {
       const r = stage.getBoundingClientRect(), b = e => e.getBoundingClientRect(), st = $('status');
-      return { top: st.hidden ? 12 : (st.classList.contains('steps') ? b(st) : b($('top'))).bottom - r.top + 2, left: b($('outils')).right - r.left + 8, right: parseFloat(getComputedStyle($('top')).right) || 8, bottom: s.guide ? 6 : r.bottom - b($('tray')).top + 4 };
+      return { top: st.hidden ? 12 : (st.classList.contains('steps') ? b(st) : b($('top'))).bottom - r.top + 2, left: b($('outils')).right - r.left + 8, right: Math.max(8, innerWidth - $('top').getBoundingClientRect().right), bottom: s.guide ? 6 : r.bottom - b($('tray')).top + 4 };
     }
 
     range(); render();

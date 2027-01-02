@@ -84,3 +84,8 @@ Fait. Contrat :
 ## 11. Tourner la feuille
 - Deux doigts qui pivotent de plus de 9° tournent la feuille autour d'eux, en même temps qu'ils zooment et déplacent. C'est `#paper` qui est incliné en CSS ; le moteur, l'app et le noyau de la vue restent dans le repère droit de la feuille. `View.scene` et `View.feuille` passent de l'un à l'autre (`onScreen` pour la loupe, les mots et les fêtes ; `surFeuille` pour les canvas).
 - Au lever, la feuille prend la taille qui couvre la scène à cet angle (`calc.etendue`), et l'app repeint (`tourne`). À moins de 7° d'un quart de tour, elle s'y cale. Le bouton de recadrage la redresse ; `rentre` recadre sans la redresser. Un dessin s'ouvre toujours droit.
+
+## 12. Pause
+- Le premier bouton de la colonne ouvre la page Pause (`#menu`, au milieu, dessin assombri) : à gauche ce qu'on fait du dessin, à droite les réglages. Musique et bruitages ont chacun un interrupteur et un volume ; la loupe se règle à part pour le doigt et pour le stylet (coupée d'office au stylet).
+- `musique.js` compose une boîte à musique lente dans le ton des bruitages ; `mesure(n)` est déterministe. Elle a son propre contexte audio et s'arrête tout à fait quand on la coupe ou que l'appli passe derrière.
+- Taille des boutons : `--hud`, de 0,8 à 1,4 fois, appliquée par `transform` à la colonne, à la ligne du haut et aux crayons ; bornée pour que la colonne tienne en hauteur. Quand la place manque, Calques passe dans la ligne du haut.

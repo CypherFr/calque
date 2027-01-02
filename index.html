@@ -39,7 +39,7 @@
 
   <!-- La colonne d'outils ; hud.js y glisse la réglette d'épaisseur, sous la couleur. -->
   <nav id="outils" aria-label="Outils">
-    <button id="menuBtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button id="menuBtn" aria-label="Pause et réglages" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14" stroke-width="3.6"/></svg></button>
     <button id="colorBtn" aria-haspopup="true" aria-expanded="false" aria-controls="colors"><i class="pastille"></i></button>
     <button data-tool="pinceau" id="brushBtn" aria-haspopup="true" aria-expanded="false" aria-controls="brushes"><canvas class="sample" aria-hidden="true"></canvas></button>
     <button data-tool="gomme" aria-label="Gomme"><svg viewBox="0 0 24 24"><path d="M9 20l-5-5a2 2 0 0 1 0-2.8L12.2 4a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L11.8 20zM8 8.2l7.8 7.8M9 20h11"/></svg></button>
@@ -61,19 +61,29 @@
 
   <div role="group" aria-label="Couleur" id="tray"></div>
 
-  <div id="menu" class="menu" role="group" aria-label="Menu">
+  <!-- La pause : tout ce qu'on peut faire de son dessin à gauche, tous les réglages à droite. -->
+  <div id="menu" class="menu" role="dialog" aria-modal="true" aria-labelledby="pauseTitre">
     <div class="choses">
-      <button id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Retour aux modèles</button>
+      <h2 id="pauseTitre">Pause</h2>
+      <button id="reprendre" class="solid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>Reprendre</button>
       <div id="mode" role="group" aria-label="Façon de dessiner"><button id="guided" aria-pressed="true">Guidé</button><button id="free" aria-pressed="false">Libre</button></div>
       <button id="ghost" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM12 16c-3-2-4.2-3.6-4.2-5.2a2.1 2.1 0 0 1 4.2-.7 2.1 2.1 0 0 1 4.2.7c0 1.6-1.2 3.2-4.2 5.2z"/></svg><span></span></button>
       <button id="clear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>Tout effacer</button>
       <button id="oublie" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM9 9.5l6 6M15 9.5l-6 6"/></svg>Supprimer ce modèle</button>
+      <button id="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Retour à l’accueil</button>
     </div>
     <div class="reglages">
-      <div class="reglage"><span aria-hidden="true">Lissage du trait</span></div>
-      <button id="aideBtn" role="switch" aria-checked="true">Rester dans la forme<i></i></button>
-      <button id="loupeBtn" role="switch" aria-checked="true">Loupe sous le doigt<i></i></button>
-      <button id="sonsBtn" role="switch" aria-checked="true">Sons<i></i></button>
+      <section aria-labelledby="regSon"><h3 id="regSon">Son</h3>
+        <div class="son"><button id="musiqueBtn" role="switch" aria-checked="true">Musique<i></i></button></div>
+        <div class="son"><button id="sonsBtn" role="switch" aria-checked="true">Bruitages<i></i></button></div></section>
+      <section aria-labelledby="regDessin"><h3 id="regDessin">Dessin</h3>
+        <button id="aideBtn" role="switch" aria-checked="true">Rester dans la forme<i></i></button>
+        <div class="reglage"><span aria-hidden="true">Lissage du trait</span></div></section>
+      <section aria-labelledby="regLoupe"><h3 id="regLoupe">Loupe</h3>
+        <button id="loupeBtn" role="switch" aria-checked="true">Avec le doigt<i></i></button>
+        <button id="styletBtn" role="switch" aria-checked="false">Avec le stylet<i></i></button></section>
+      <section aria-labelledby="regEcran"><h3 id="regEcran">Écran</h3>
+        <div class="reglage" id="tailleHud"><span aria-hidden="true">Taille des boutons</span></div></section>
     </div>
     <dl><div><dt>Deux doigts</dt><dd>zoomer, déplacer, tourner</dd></div><div><dt>Toucher à deux doigts</dt><dd>annuler</dd></div><div><dt>Toucher à trois doigts</dt><dd>rétablir</dd></div></dl>
   </div>
@@ -121,6 +131,7 @@
 <script src="loupe.js"></script>
 <script src="pot.js"></script>
 <script src="sons.js"></script>
+<script src="musique.js"></script>
 <script src="fete.js"></script>
 <script src="galerie.js"></script>
 <script src="accueil.js"></script>
