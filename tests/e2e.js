@@ -7,6 +7,8 @@ const DEBOUT = iphone, COUCHE = { ...iphone, viewport: { width: 844, height: 390
 const IPAD = { ...iphone, viewport: { width: 1180, height: 820 }, screen: { width: 1180, height: 820 }, deviceScaleFactor: 2 };
 const parcours = {};
 const proche = ([r, g, b, a], hex) => a > 200 && Math.hypot(...[r, g, b].map((v, i) => v - parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16))) < 12;
+// Le haut et le bas du modèle ouvert, à l'écran, même ce qui n'est pas encore montré.
+const hauteur = p => p.evaluate(() => { const m = MODELS.find(m => m.id === sessionStorage.getItem('ouvert')), g = document.querySelector('#model g g').getScreenCTM(), y = m.strokes.flatMap(d => guide(d).pts.filter((_, i) => i % 2)).map(y => y * g.d + g.f); return [Math.min(...y), Math.max(...y)]; });
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 
 async function lance(b, name, opts, f) {
@@ -70,6 +72,10 @@ parcours.guide = [COUCHE, async ({ p, menu, ferme, couleur, pipette, stroke, tou
   await step('une feuille par modèle, l’illustration en couleurs, rien ne déborde en largeur', async () => {
     assert.equal(await p.locator('.sheet').count(), await p.evaluate(() => MODELS.length + 1)); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(await p.evaluate(() => MODELS.filter(m => { const c = document.querySelector(`[data-id=${m.id}] canvas`), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 40) n++; return n < d.length / 4 * .03; }).map(m => m.id)), [], 'vignettes sans couleur');
+  });
+  await step('on ne voit que la forme à faire : aucun contour des suivantes, ni sur la feuille ni dans la vignette', async () => {
+    const gris = () => p.evaluate(() => [...document.querySelectorAll('#model .avenir path')].map(e => e.getAttribute('d')).join('')); await p.tap('[data-id=chat]'); assert.equal(await gris(), ''); assert.equal(await p.locator('#model .damier').count(), 1); await stroke(await guide(0)); assert.equal(await gris(), '');
+    await menu('#free'); assert.ok((await gris()).length > 100, 'en libre, le modèle reste à suivre'); await menu('#guided'); assert.equal(await gris(), ''); await p.tap('#undo'); await menu('#back');
   });
   await step('un trait hors du modèle est gardé, mais ne compte pas', async () => {
     await p.tap('[data-id=chat]'); assert.equal(await status(), await ou(1)); assert.equal(await p.textContent('#count'), `1/${N}`);
@@ -228,7 +234,7 @@ parcours.zoom = [COUCHE, async ({ p, menu, ferme, couleur, pipette, touch, strok
     assert.notEqual(await status(), avant, 'forme jamais fermée'); await shot('13-zoom-forme');
   });
   await step('l’écran change de taille : le zoom est gardé', async () => {
-    const z = await zoom(); await p.setViewportSize({ width: 740, height: 340 }); await p.waitForTimeout(300); assert.ok(Math.abs(await zoom() - z) <= 1); assert.ok(await dark('ink') > 50);
+    await wait(500); const z = await zoom(); await p.setViewportSize({ width: 740, height: 340 }); await p.waitForTimeout(300); assert.ok(Math.abs(await zoom() - z) <= 1); assert.ok(await dark('ink') > 50);
   });
   await step('la molette déplace, Ctrl + molette zoome', async () => {
     await p.tap('#resetView'); await p.waitForTimeout(300); await p.mouse.move(420, 200); await p.keyboard.down('Control'); for (let i = 0; i < 4; i++) await p.mouse.wheel(0, -25); await p.keyboard.up('Control'); await p.waitForTimeout(300); assert.ok(await zoom() > 120);
@@ -344,7 +350,7 @@ const plein = async ({ p, menu, ferme, couleur, pipette, touch, stroke, guide, p
     // La colonne tient sans se chevaucher, le modèle profite de la hauteur, et rien ne reste en bas.
     const c = await p.evaluate(() => [...document.getElementById('outils').children].filter(e => e.offsetParent).map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom, r.left, r.width, r.height]; })); c.forEach(([y, , , w, h], i) => { assert.ok(w >= 43.5 && h >= 43.5); if (i) assert.ok(y >= c[i - 1][1] - .5); }); assert.ok(c[0][2] < 20 && c.at(-1)[1] <= H);
     assert.equal(await p.isVisible('#tray'), false); assert.equal(await p.isVisible('#finish'), false);
-    const g = await p.locator('#model .avenir').boundingBox(), b = await p.locator('#model .band').boundingBox(), haut = Math.min(g.y, b.y), bas = Math.max(g.y + g.height, b.y + b.height); assert.ok((bas - haut) / H >= (W > 900 ? .7 : .8), 'modèle trop petit : ' + (bas - haut) / H);
+    const [haut, bas] = await hauteur(p); assert.ok((bas - haut) / H >= (W > 900 ? .7 : .8), 'modèle trop petit : ' + (bas - haut) / H);
   });
   await step('le modèle guidé se trace', async () => { for (let i = 0; i < 2; i++) await stroke(await guide(i)); assert.match(await status(), /^Forme 3 sur/); });
   await step('les panneaux s’ouvrent à côté de la colonne ; en libre, les crayons reviennent en bas', async () => {
@@ -527,8 +533,7 @@ parcours.formats = [COUCHE, async ({ p, menu, ferme, shot, step }) => {
   await step('sur tous les modèles, le dessin occupe au moins 80 % de la hauteur d’un iPhone', async () => {
     await p.setViewportSize(COUCHE.viewport); await p.emulateMedia({ reducedMotion: 'reduce' }); await p.reload(); await p.waitForSelector('.sheet');
     assert.deepEqual(await p.evaluate(async () => {
-      const out = []; for (const m of MODELS) { document.querySelector(`[data-id=${m.id}]`).click(); let a = 1e9, b = 0; for (const e of document.querySelectorAll('#model .avenir path,#model .band path')) { const r = e.getBoundingClientRect(); if (r.height) { a = Math.min(a, r.top); b = Math.max(b, r.bottom); } } if (aFond(m)) { const g = document.querySelector('#model g g').getScreenCTM(), y = guide(m.el[0].d).pts.filter((_, i) => i % 2).map(y => y * g.d + g.f); a = Math.min(a, ...y); b = Math.max(b, ...y); }      // le fond, déjà peint, n'a plus de ligne à suivre
-        if ((b - a) / innerHeight < .8) out.push(m.id + ' ' + ((b - a) / innerHeight).toFixed(2)); document.getElementById('back').click(); } return out;
+      const out = []; for (const m of MODELS) { document.querySelector(`[data-id=${m.id}]`).click(); const g = document.querySelector('#model g g').getScreenCTM(), y = m.strokes.flatMap(d => guide(d).pts.filter((_, i) => i % 2)).map(y => y * g.d + g.f), a = Math.min(...y), b = Math.max(...y); if ((b - a) / innerHeight < .8) out.push(m.id + ' ' + ((b - a) / innerHeight).toFixed(2)); document.getElementById('back').click(); } return out;
     }), []);
   });
 }];

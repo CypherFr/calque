@@ -109,10 +109,10 @@ function etat(id) {
   const m = ALL.find(m => m.id === id), d = drawings[id]; if (!d || d.empty) return null; const fini = complete(m, d);
   return { commence: true, fini, part: fini ? 1 : m.strokes.length && !d.ancien ? guidesDe(m, d).guided.length / m.strokes.length : 0, etoiles: fini ? stars(d.average) : 0, reussite: d.average };
 }
-// Un dessin commencé : l'œuvre, et ce qui reste à suivre en gris clair.
+// Un dessin commencé : l'œuvre ; en libre, aussi le modèle qu'on a sous les yeux, en gris clair.
 function peindre(c, id) {
   const m = ALL.find(m => m.id === id), d = drawings[id], g = c.getContext('2d'), a = carre(d), { scale: k } = fit(a.w, a.h, c.width, c.height), v = { k, x: (c.width - a.w * k) / 2 - a.x * k, y: (c.height - a.h * k) / 2 - a.y * k }, q = place(d);
-  compose(g, d, v); if (d.ancien || complete(m, d)) return; const faits = guidesDe(m, d).lines();
+  compose(g, d, v); if (d.ancien || !d.free || complete(m, d)) return; const faits = guidesDe(m, d).lines();
   g.setTransform(q.k * k, 0, 0, q.k * k, v.x + q.x * k, v.y + q.y * k); contours(g, m.strokes.filter((_, i) => !faits[i]), 1.5, '#c6cad2');
 }
 
@@ -123,8 +123,10 @@ const doc = () => drawings[current.id];
 const complete = (m, d) => m.strokes.length > 0 && (d.ancien ? d.guided.length >= m.avant : guidesDe(m, d).next(m.strokes.length) < 0);
 // Donne au dessin les éléments de son modèle, à leur place sur la page, pour qu'il sache où il en est.
 function guidesDe(m, d) {
-  let g; d.guides ||= () => g ||= (({ k, x, y }) => m.el.map(e => ({ u: k, plein: !!e.f, p: guide(e.d).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); let f; d.fond ||= () => f === undefined ? f = aFond(m) ? { ...(({ p, u }) => ({ t: 'stylo', c: m.el[0].f, w: CONTOUR * u, p, r: [p] }))(d.guides()[0]), g: 0, v: 2, n: 100, m: 1, fond: true } : null : f; return d;
+  let g; d.guides ||= () => g ||= (({ k, x, y }) => m.el.map(e => ({ u: k, plein: !!e.f, p: guide(e.d).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); let f; d.fond ||= () => f === undefined ? f = aFond(m) ? { ...(({ p, u }) => { const vif = coins(m.el[0].d), { k, x, y } = place(d), q = vif ? vif.map((a, i) => a * k + (i % 2 ? y : x)) : p; return { t: 'stylo', c: m.el[0].f, w: CONTOUR * u, p: q, r: [q] }; })(d.guides()[0]), g: 0, v: 2, n: 100, m: 1, fond: true } : null : f; return d;
 }
+// Les points d'un contour fait de droites, doublés : au moteur, un point double est un angle vif. Sinon null.
+const coins = d => { if (/[^MLZ\d\s.,-]/.test(d)) return null; const n = d.match(/-?[\d.]+/g).map(Number), l = []; for (let i = 0; i < n.length; i += 2) l.push(n[i], n[i + 1], n[i], n[i + 1]); return [...l, n[0], n[1]]; };
 // Le premier élément est-il un grand rectangle sous tous les autres ? Le suivre n'a rien d'amusant : il est rempli d'avance.
 const fonds = {};
 function aFond(m) {
@@ -343,7 +345,7 @@ function bout({ l, n, pts }, a, b) {
   for (let i = Math.floor(a / l * n) + 1; i < b / l * n - 1e-6; i++) out.push(at(i * l / n)); if (b >= l && b < l + 1e-6) out.push(`${pts.at(-2)} ${pts.at(-1)}`); else out.push(at(b));
   return 'M' + out.join('L');
 }
-// Les contours à venir : gris, avec un liseré clair pour se lire sur toutes les couleurs.
+// Les contours du modèle, en libre seulement : en guidé, chaque forme se découvre à son tour. Gris, avec un liseré clair pour se lire sur toutes les couleurs.
 const GRIS = '#8f95a3';
 function contours(g, l, w = .9, gris = GRIS) {
   g.lineCap = g.lineJoin = 'round';
@@ -351,6 +353,7 @@ function contours(g, l, w = .9, gris = GRIS) {
 }
 // La bande rayée à recouvrir : exactement de l'épaisseur du trait, bordée de blanc, d'une autre teinte que l'encre. Ce qui est déjà couvert n'y est plus.
 const HUES = [['#a9c1ff', '#2f5fe8'], ['#ffd0a1', '#ef7c0a'], ['#8fe3d8', '#0b8f86']];      // clair, foncé
+const melange = (c, d, t) => '#' + rgb(c).map((a, i) => Math.round(a + (rgb(d)[i] - a) * t).toString(16).padStart(2, '0')).join('');
 const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
 const ecart = (a, b) => Math.hypot(...rgb(a).map((x, i) => x - rgb(b)[i]));
 // La première teinte assez loin de l'encre, sinon la plus lointaine.
@@ -358,7 +361,7 @@ const teinte = encre => { const d = HUES.map(h => Math.min(...h.map(c => ecart(c
 function bandOf(i, d) {
   const g = guide(current.strokes[i]), { l } = g, w = finesse(i), hue = teinte(tint()), k = place(d).k, { reste, ou } = d.suivi(i), entier = reste.length === 1 && reste[0][1] - reste[0][0] > l * k * .999;
   const n = Math.max(1, Math.round(l / Math.max(2.6, w * 1.3) / 2) * 2 + 1), p = place(d);      // n impair : un segment clair à chaque bout
-  return { i, g, l, w, plein: current.el[i].f && current.strokes[i], seg: l / n, clair: hue[0], fonce: hue[1], x: +((ou[0] - p.x) / p.k).toFixed(1), y: +((ou[1] - p.y) / p.k).toFixed(1),
+  return { i, g, l, w, plein: current.el[i].f && current.strokes[i], seg: l / n, cases: [melange(tint(), '#ffffff', .6), melange(tint(), '#000000', .08)], clair: hue[0], fonce: hue[1], x: +((ou[0] - p.x) / p.k).toFixed(1), y: +((ou[1] - p.y) / p.k).toFixed(1),
     reste: entier ? [[0, l]] : reste.map(([a, b]) => [a / k, b / k]).map(([a, b]) => [a + Math.min(w / 2, (b - a) / 2.1), b - Math.min(w / 2, (b - a) / 2.1)]) };      // les bouts ronds touchent l'encre sans la cacher
 }
 // Les chemins de la bande, clair et foncé, jusqu'à la longueur fin.
@@ -370,13 +373,13 @@ function rayures({ g, l, seg, reste }, fin = 2 * l) {
   }
   return [clair.join(''), fonce.join('')];
 }
-// L'intérieur de la forme à remplir est montré en damier, à demi transparent ; il s'en va quand elle se remplit.
-const CASE = 3.5, VOILE = .5;
+// L'intérieur de la forme à remplir est montré en damier, à demi transparent, de la couleur qu'elle va prendre ; il s'en va quand elle se remplit.
+const CASE = 3.5, VOILE = .6;
 let scene = null;                          // ce que montre le modèle, aussi pour la loupe
 function drawModel(d, on, next) {
   const total = current.strokes.length, faits = d.ancien || !total ? [] : d.lines(), cache = d.ancien || (total && complete(current, d));
-  const p = place(d), mode = on ? '' : ['', 'faint', 'off'][ghost], band = on ? bandOf(next, d) : null, grey = cache ? [] : current.strokes.filter((_, i) => !faits[i] && i !== next);
-  const shape = [current.id, d.w, d.h, next, grey.length].join(), key = band ? [shape, band.w, band.clair, band.x, band.y, band.reste].join() : shape;
+  const p = place(d), mode = on ? '' : ['', 'faint', 'off'][ghost], band = on ? bandOf(next, d) : null, grey = cache || on ? [] : current.strokes.filter((_, i) => !faits[i] && i !== next);
+  const shape = [current.id, d.w, d.h, next, grey.length].join(), key = band ? [shape, band.w, band.cases, band.clair, band.x, band.y, band.reste].join() : shape;
   scene = { p, band, grey: mode === 'off' ? [] : grey, alpha: mode === 'faint' ? .4 : 1 };
   $('model').setAttribute('class', mode);
   if ($('model').dataset.key === key) return;
@@ -384,7 +387,7 @@ function drawModel(d, on, next) {
   Object.assign($('model').dataset, { key, shape });
   const gris = grey.join('');
   $('model').innerHTML = `<g transform="translate(${v.x} ${v.y}) scale(${v.k})"><g transform="translate(${p.x} ${p.y}) scale(${p.k})"><g class="avenir"><path d="${gris}"/><path d="${gris}"/></g>${
-    band?.plein ? `<defs><pattern id="damier" width="${2 * CASE}" height="${2 * CASE}" patternUnits="userSpaceOnUse"><path fill="${band.clair}" d="M0 0h${2 * CASE}v${2 * CASE}H0z"/><path fill="${band.fonce}" d="M0 0h${CASE}v${2 * CASE}h${CASE}v-${CASE}H0z"/></pattern></defs><path class="damier" fill="url(#damier)" d="${band.plein}"/>` : ''}${
+    band?.plein ? `<defs><pattern id="damier" width="${2 * CASE}" height="${2 * CASE}" patternUnits="userSpaceOnUse"><path fill="${band.cases[0]}" d="M0 0h${2 * CASE}v${2 * CASE}H0z"/><path fill="${band.cases[1]}" d="M0 0h${CASE}v${2 * CASE}h${CASE}v-${CASE}H0z"/></pattern></defs><path class="damier" fill="url(#damier)" d="${band.plein}"/>` : ''}${
     band ? `<g class="band" stroke-width="${band.w}"><path style="stroke-width:${band.w + 1.5}"/><path style="stroke:${band.clair}"/><path style="stroke:${band.fonce}"/><circle cx="${band.x}" cy="${band.y}" r="${rayon(band)}" style="fill:${band.fonce}"/></g>` : ''}</g></g>`;
   cancelAnimationFrame(reveal); if (!band) return;
   const [halo, clair, fonce] = $('model').querySelectorAll('.band path'), t0 = performance.now(), T = Math.min(900, 250 + band.l * 9), anime = fresh && !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -399,7 +402,7 @@ const rayon = band => Math.max(1.5, band.w * .5) + .5;      // la pastille, là 
 function modelOn(g) {
   const { p, band, grey, alpha } = scene; g.save(); g.translate(p.x, p.y); g.scale(p.k, p.k); g.globalAlpha = alpha; contours(g, grey, .9 * finesseGris());
   if (band?.plein) {
-    const c = document.createElement('canvas'), q = c.getContext('2d'); c.width = c.height = 2; q.fillStyle = band.clair; q.fillRect(0, 0, 2, 2); q.fillStyle = band.fonce; q.fillRect(0, 0, 1, 1); q.fillRect(1, 1, 1, 1);
+    const c = document.createElement('canvas'), q = c.getContext('2d'); c.width = c.height = 2; q.fillStyle = band.cases[0]; q.fillRect(0, 0, 2, 2); q.fillStyle = band.cases[1]; q.fillRect(0, 0, 1, 1); q.fillRect(1, 1, 1, 1);
     const f = g.createPattern(c, 'repeat'); f.setTransform(new DOMMatrix([CASE, 0, 0, CASE, 0, 0])); g.globalAlpha = VOILE; g.imageSmoothingEnabled = false; g.fillStyle = f; g.fill(path(band.plein)); g.imageSmoothingEnabled = true;
   }
   g.globalAlpha = 1;
@@ -537,13 +540,13 @@ const croise = (a, b) => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >=
 /* ---------- Le pot de peinture ---------- */
 // En Auto, la couleur de la forme touchée ; sur la page blanche, la dernière, car celle qui est sous le doigt ne changerait rien.
 const autoPot = pt => guiding() ? modelAt(pt) || autoColor : !current.strokes.length || doc().ancien ? autoColor : autoAt(pt);
-// Remplit la zone sous le doigt, d'après ce qu'on voit : tous les calques, et les contours gris encore à faire s'ils sont affichés.
+// Remplit la zone sous le doigt, d'après ce qu'on voit : tous les calques, et les contours affichés : la forme à suivre en guidé, le modèle encore à faire en libre.
 function verse(pt, c) {
   if (trouble && (perime || presque !== v)) vite();
   const d = doc(), r = dpr(), W = m.W / r, H = m.H / r, e = Math.min(r, Math.sqrt(5.5e5 / (W * H))), cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), ici = onScreen(pt);
   cv.width = Math.round(W * e); cv.height = Math.round(H * e); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
   for (const id of COUCHES) if ($(id).width > 1) g.drawImage($(id), 0, 0, cv.width, cv.height);
-  const reste = ghost === 2 || d.ancien || complete(current, d) ? [] : current.strokes.filter((_, i) => !d.lines()[i]);
+  const reste = guiding() ? [current.strokes[d.next(current.strokes.length)]] : ghost === 2 || d.ancien || complete(current, d) ? [] : current.strokes.filter((_, i) => !d.lines()[i]);
   const X = ici.x * e, Y = ici.y * e, N = Math.round(9 * e), coin = [Math.floor(X) - N, Math.floor(Y) - N], lit = (q = g) => q.getImageData(...coin, 2 * N + 1, 2 * N + 1).data, encre = reste.length ? lit() : null, traits = d.ancien && $('lines').width > 1 ? contoursDe(cv) : null;
   if (reste.length) { const p = place(d); g.setTransform(e * v.k, 0, 0, e * v.k, e * v.x, e * v.y); g.translate(p.x, p.y); g.scale(p.k, p.k); contours(g, reste, .9 * finesseGris()); }
   let x = Math.floor(X), y = Math.floor(Y);
