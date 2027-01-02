@@ -407,8 +407,8 @@ parcours.loupe = [COUCHE, async ({ p, menu, ferme, couleur, pipette, touch, stro
   const side = () => p.evaluate(() => { const r = document.getElementById('loupe').getBoundingClientRect(); return r.left + r.width / 2 < innerWidth / 2 ? 'gauche' : 'droite'; }), on = () => p.evaluate(() => document.getElementById('loupe').classList.contains('on'));
   await step('elle paraît en traçant, montre l’encre, change de côté et s’en va', async () => {
     await p.tap('[data-id=chat]'); assert.match(await p.textContent('#loupeTip'), /deux doigts pour zoomer/); await p.waitForTimeout(900); await shot('22-gestes'); await stroke(await guide(0)); assert.match(await p.textContent('#loupeTip'), /deux doigts pour zoomer/); await p.tap('#undo');
-    await menu('#back'); await p.tap('[data-id=chat]'); assert.equal(await p.locator('#loupeTip').count(), 0); await p.waitForTimeout(300); await touch('touchStart', [700, 300]); await p.waitForTimeout(60); assert.equal(await on(), false); await touch('touchEnd');
-    const g = await guide(0); await touch('touchStart', g[0]); for (const q of g.slice(1, 24)) await touch('touchMove', q); await p.waitForTimeout(250); assert.ok(await on()); await shot('22-loupe'); const disc = await p.locator('#loupe').boundingBox(); assert.deepEqual([disc.width, disc.height], [110, 110]);
+    await menu('#back'); await p.tap('[data-id=chat]'); assert.equal(await p.locator('#loupeTip').count(), 0); await p.waitForTimeout(300); await touch('touchStart', [700, 300]); await p.waitForTimeout(60); assert.equal(await on(), true, 'elle attend que le doigt bouge'); await touch('touchEnd'); assert.equal(await on(), false);
+    const g = await guide(0); await touch('touchStart', g[0]); for (const q of g.slice(1, 24)) await touch('touchMove', q); await p.waitForTimeout(250); assert.ok(await on()); await shot('22-loupe'); const disc = await p.locator('#loupe').boundingBox(); assert.deepEqual([disc.width, disc.height], [121, 121]);
     assert.match(await p.textContent('#loupeTip'), /dans le menu/);
     const c = await p.evaluate(() => { const c = document.querySelector('#loupe canvas'), a = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] + a[i + 1] + a[i + 2] < 650) n++; return n / (a.length / 4); }); assert.ok(c > .03, 'loupe vide');
     await touch('touchMove', [500, 300]); await p.waitForTimeout(250); const a = await side(); await touch('touchMove', a === 'gauche' ? [120, 100] : [780, 100]); await p.waitForTimeout(250); assert.notEqual(await side(), a);
@@ -700,6 +700,25 @@ parcours.fin = [COUCHE, async ({ p, stroke, menu, touch, shot, step }) => {
       }
       await p.setViewportSize(COUCHE.viewport); await p.evaluate(() => { document.getElementById('done').style.paddingInline = ''; }); await p.tap('#resume'); await menu('#clear'); await p.tap('#yes'); await menu('#back');
     }
+  });
+}];
+// Les petits détails d'une image : la vue s'en approche et les centre, le pinceau s'affine ; iOS, lui, n'agrandit jamais la page.
+parcours.detail = [COUCHE, async ({ p, menu, touch, stroke, status, shot, step }) => {
+  const suivant = () => p.evaluate(() => { const e = document.querySelector('#model .band path'), b = e.getBoundingClientRect(), m = document.querySelector('#model g g').getScreenCTM(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, t: Math.max(b.width, b.height), w: document.querySelector('#model .band').getAttribute('stroke-width') * m.a }; });
+  const trace = () => p.evaluate(() => { const plein = document.querySelector('#model .damier'), e = plein || document.querySelector('#model .band path'), m = e.getScreenCTM(), l = e.getTotalLength(), n = 60; return Array.from({ length: n + (plein ? 3 : 1) }, (_, i) => { const q = e.getPointAtLength(l * (i / n <= 1 ? i / n : i / n - 1)).matrixTransform(m); return [q.x, q.y]; }); });
+  await step('une image aux petits yeux : zoom, centrage, pinceau fin, puis la vue revient ; tout se termine', async () => {
+    const png = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'), g = c.getContext('2d'), o = (x, y, a, b, f) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, 7); g.fillStyle = f; g.fill(); }; c.width = c.height = 1400; g.fillStyle = '#705040'; g.fillRect(0, 0, 1400, 1400); o(700, 1150, 300, 420, '#5aa86a'); o(700, 480, 210, 230, '#203038'); o(700, 530, 170, 190, '#f3cdb4'); for (const x of [620, 780]) { o(x, 520, 36, 32, '#1c0e16'); o(x, 525, 31, 27, '#f4f0ec'); o(x, 524, 19, 24, '#3c3ca8'); o(x - 8, 512, 6, 6, '#fff'); } return c.toDataURL().split(',')[1]; }), 'base64');
+    await p.emulateMedia({ reducedMotion: 'reduce' }); await p.tap('.acc-colonne [data-fait=importer]'); const [choix] = await Promise.all([p.waitForEvent('filechooser'), p.tap('.imp-vide')]); await choix.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector('.imp-oui:enabled', { timeout: 20000 }); await p.tap('.imp-oui'); await wait(300);
+    let pres = 0, loin = 0; for (let i = 0; i < 60 && !/^Réussi/.test(await status()); i++) {
+      const s = await suivant(), zoome = await p.isVisible('#resetView'); assert.ok(s.t > 24, 'trop petit : ' + s.t); if (zoome) { pres++; assert.ok(Math.abs(s.x - 450) < 60 && Math.abs(s.y - 215) < 60, 'pas au milieu : ' + [s.x, s.y]); assert.ok(s.w > 1.5 && s.w < 16, 'pinceau : ' + s.w); if (pres === 4) await shot('83-detail'); } else loin++;
+      const a = await status(); await stroke(await trace()); if (await status() === a) await stroke(await trace());
+    }
+    assert.match(await status(), /^Réussi/); assert.ok(pres >= 6, 'détails ' + pres); assert.ok(loin >= 2, 'grandes formes ' + loin); await wait(200); assert.equal(await p.isVisible('#resetView'), false, 'la vue n’est pas revenue'); await shot('84-detail-fini'); await menu('#back');
+  });
+  await step('toucher deux fois n’agrandit jamais la page, et Annuler suit le rythme', async () => {
+    await wait(300); const libre = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => !/^(pan-x|pan-y|none|pan-x pan-y)$/.test(getComputedStyle(e).touchAction)).map(e => e.tagName + '#' + e.id)); assert.deepEqual(libre, []);
+    await p.evaluate(() => { window.arrets = []; addEventListener('touchend', e => arrets.push(e.defaultPrevented)); }); const ici = await p.evaluate(() => { for (let x = 90; x < 840; x += 5) for (let y = 20; y < 380; y += 5) if ([0, -9, 9].every(a => [0, -9, 9].every(b => !document.elementFromPoint(x + a, y + b)?.closest('button')))) return [x, y]; }); for (let i = 0; i < 2; i++) { await touch('touchStart', ici); await touch('touchEnd'); } assert.deepEqual(await p.evaluate(() => arrets), [false, true]);
+    await p.tap('[data-id=page]'); for (let i = 0; i < 3; i++) await stroke([[300 + 80 * i, 150], [340 + 80 * i, 220]]); await p.tap('#undo'); await p.tap('#undo'); await p.tap('#undo'); assert.ok(await p.isDisabled('#undo'));
   });
 }];
 // Le grand fond d'un tableau est là d'avance : rien ne l'enlève, il ne compte pas comme un dessin, et le mode Libre s'en passe.

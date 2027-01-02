@@ -64,7 +64,7 @@ async function loadAll() {
   for (const m of ALL) if (drawings[m.id]) guidesDe(m, drawings[m.id]);
 }
 // Un modèle tiré d'une image du joueur est gardé avec les dessins, sous la clé « modele:<id> ».
-const MODELE = 'modele:', importe = o => typeof o?.id === 'string' && Array.isArray(o.el) && o.el.length && o.el.every(e => /^#[0-9a-f]{6}$/.test(e.f) && /^M[\dMLCQAZ .,-]+$/.test(e.d)) ? { id: o.id, name: String(o.name || 'Mon image').slice(0, 24), niveau: 4, importe: true, el: o.el, strokes: o.el.map(e => e.d), ink: o.el.map(e => e.f) } : null;
+const MODELE = 'modele:', importe = o => typeof o?.id === 'string' && Array.isArray(o.el) && o.el.length && o.el.every(e => /^#[0-9a-f]{6}$/.test(e.f || e.c) && (e.f || e.w > 0 && e.w < 20) && /^M[\dMLCQAZ .,-]+$/.test(e.d)) ? { id: o.id, name: String(o.name || 'Mon image').slice(0, 24), niveau: 4, importe: true, el: o.el, strokes: o.el.map(e => e.d), ink: o.el.map(e => e.f || e.c), v: o.v } : null;      // v: 2 : un import qui a de vrais petits détails
 // Écrit ou retire une valeur ; rend vrai si c'est fait.
 async function range(cle, valeur, encore = true) {
   const base = await ouvrir(), fait = base && await new Promise(ok => {
@@ -74,7 +74,7 @@ async function range(cle, valeur, encore = true) {
 }
 async function ajoute(o) {
   const m = importe(o); if (!m) return toast('Cette image n’a pas donné de modèle. Essaie avec une autre.');
-  ALL.push(m); openDrawing(m.id); if (!await range(MODELE + m.id, JSON.stringify({ id: m.id, name: m.name, el: m.el }))) lost();
+  ALL.push(m); openDrawing(m.id); if (!await range(MODELE + m.id, JSON.stringify({ id: m.id, name: m.name, el: m.el, v: m.v }))) lost();
 }
 
 /* ---------- Rendu ---------- */
@@ -123,7 +123,7 @@ const doc = () => drawings[current.id];
 const complete = (m, d) => m.strokes.length > 0 && (d.ancien ? d.guided.length >= m.avant : guidesDe(m, d).next(m.strokes.length) < 0);
 // Donne au dessin les éléments de son modèle, à leur place sur la page, pour qu'il sache où il en est.
 function guidesDe(m, d) {
-  let g; d.guides ||= () => g ||= (({ k, x, y }) => m.el.map(e => ({ u: k, plein: !!e.f, p: guide(e.d).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); let f; d.fond ||= () => f === undefined ? f = aFond(m) ? { ...(({ p, u }) => { const vif = coins(m.el[0].d), { k, x, y } = place(d), q = vif ? vif.map((a, i) => a * k + (i % 2 ? y : x)) : p; return { t: 'stylo', c: m.el[0].f, w: CONTOUR * u, p: q, r: [q] }; })(d.guides()[0]), g: 0, v: 2, n: 100, m: 1, fond: true } : null : f; return d;
+  let g; d.guides ||= () => g ||= (({ k, x, y }) => m.el.map(e => ({ u: k * (m.v === 2 ? Math.min(1, guide(e.d).l / 26) : 1), plein: !!e.f, p: guide(e.d).pts.map((a, i) => a * k + (i % 2 ? y : x)) })))(place(d)); let f; d.fond ||= () => f === undefined ? f = aFond(m) ? { ...(({ p, u }) => { const vif = coins(m.el[0].d), { k, x, y } = place(d), q = vif ? vif.map((a, i) => a * k + (i % 2 ? y : x)) : p; return { t: 'stylo', c: m.el[0].f, w: CONTOUR * u, p: q, r: [q] }; })(d.guides()[0]), g: 0, v: 2, n: 100, m: 1, fond: true } : null : f; return d;
 }
 // Les points d'un contour fait de droites, doublés : au moteur, un point double est un angle vif. Sinon null.
 const coins = d => { if (/[^MLZ\d\s.,-]/.test(d)) return null; const n = d.match(/-?[\d.]+/g).map(Number), l = []; for (let i = 0; i < n.length; i += 2) l.push(n[i], n[i + 1], n[i], n[i + 1]); return [...l, n[0], n[1]]; };
@@ -141,10 +141,12 @@ const guiding = () => current.strokes.length > 0 && !doc().free && !doc().ancien
 const sizeKey = () => tool === 'gomme' ? 'gomme' : prefs.brush;
 const size = () => prefs.sizes[sizeKey()] ?? Hud.sizeOf(sizeKey());
 const width = () => Hud.width(sizeKey(), size());
+// Un tableau Expert ou une image importée a de tout petits détails : la vue s'en approche toute seule, et le pinceau s'affine pour ne pas en faire des boules.
+const detaille = () => current.niveau > 3;
 // En guidé, l'épaisseur vient du modèle : un contour fin pour une forme, celle du détail pour un trait ; la réglette l'augmente ou la réduit. Rend l'épaisseur en unités du modèle.
 const CONTOUR = 1.6, TRAIT = 2.2;
 function finesse(i) {
-  const { f, w, d } = current.el[i], base = f ? CONTOUR : w || TRAIT, b = prefs.brush;
+  const { f, w, d } = current.el[i], base = f ? detaille() ? Math.min(CONTOUR, guide(d).l * .022) : CONTOUR : w || TRAIT, b = prefs.brush;
   return Math.min(base * Math.max(.4, Hud.width(b, prefs.sizes[b] ?? Hud.sizeOf(b)) / BRUSHES.find(x => x.id === b).size), Math.max(base, guide(d).l * .25));
 }
 const tint = () => prefs.auto ? autoColor : prefs.color;
@@ -155,7 +157,7 @@ function openDrawing(id) {
   current = ALL.find(m => m.id === id); if (!current) return showHome();
   remember(id); Accueil.vider($('home')); show('draw'); ghost = 0; tool = 'pinceau';
   hud.closeMenus(); const d = guidesDe(current, drawings[id] ||= new Drawing(PAGE, PAGE)); if (guiding()) d.actif = 0;
-  v ||= { k: 1, x: 0, y: 0 }; rates.g = -1; refresh(); laying = true; view.reset(false); laying = false; layout(); refresh();
+  v ||= { k: 1, x: 0, y: 0 }; rates.g = -1; refresh(); laying = true; view.reset(false); laying = false; layout(); refresh(); proche = false; if (detaille()) suivante();
   if (!prefs.gestesVus && navigator.maxTouchPoints > 0) { prefs.gestesVus = true; keep(); loupe.dire('Écarte deux doigts pour zoomer. Touche à deux doigts pour annuler.', hud.insets()); }
 }
 // Une feuille encore vierge prend la forme de la place libre, et la reprend si l'écran tourne.
@@ -360,8 +362,8 @@ const ecart = (a, b) => Math.hypot(...rgb(a).map((x, i) => x - rgb(b)[i]));
 const teinte = encre => { const d = HUES.map(h => Math.min(...h.map(c => ecart(c, encre)))), i = d.findIndex(x => x > 120); return HUES[i < 0 ? d.indexOf(Math.max(...d)) : i]; };
 function bandOf(i, d) {
   const g = guide(current.strokes[i]), { l } = g, w = finesse(i), hue = teinte(tint()), k = place(d).k, { reste, ou } = d.suivi(i), entier = reste.length === 1 && reste[0][1] - reste[0][0] > l * k * .999;
-  const n = Math.max(1, Math.round(l / Math.max(2.6, w * 1.3) / 2) * 2 + 1), p = place(d);      // n impair : un segment clair à chaque bout
-  return { i, g, l, w, plein: current.el[i].f && current.strokes[i], seg: l / n, cases: [melange(tint(), '#ffffff', .6), melange(tint(), '#000000', .08)], clair: hue[0], fonce: hue[1], x: +((ou[0] - p.x) / p.k).toFixed(1), y: +((ou[1] - p.y) / p.k).toFixed(1),
+  const n = Math.max(1, Math.round(l / Math.max(2.6 * Math.min(1, w / CONTOUR), w * 1.3) / 2) * 2 + 1), p = place(d);      // n impair : un segment clair à chaque bout
+  const fin = Math.min(1, w / CONTOUR); return { i, g, l, w, halo: w + 1.5 * fin, fin, case: CASE * Math.max(.12, Math.min(1, Math.round(l / 5) / 10)), plein: current.el[i].f && current.strokes[i], seg: l / n, cases: [melange(tint(), '#ffffff', .6), melange(tint(), '#000000', .08)], clair: hue[0], fonce: hue[1], x: +((ou[0] - p.x) / p.k).toFixed(1), y: +((ou[1] - p.y) / p.k).toFixed(1),
     reste: entier ? [[0, l]] : reste.map(([a, b]) => [a / k, b / k]).map(([a, b]) => [a + Math.min(w / 2, (b - a) / 2.1), b - Math.min(w / 2, (b - a) / 2.1)]) };      // les bouts ronds touchent l'encre sans la cacher
 }
 // Les chemins de la bande, clair et foncé, jusqu'à la longueur fin.
@@ -387,8 +389,8 @@ function drawModel(d, on, next) {
   Object.assign($('model').dataset, { key, shape });
   const gris = grey.join('');
   $('model').innerHTML = `<g transform="translate(${v.x} ${v.y}) scale(${v.k})"><g transform="translate(${p.x} ${p.y}) scale(${p.k})"><g class="avenir"><path d="${gris}"/><path d="${gris}"/></g>${
-    band?.plein ? `<defs><pattern id="damier" width="${2 * CASE}" height="${2 * CASE}" patternUnits="userSpaceOnUse"><path fill="${band.cases[0]}" d="M0 0h${2 * CASE}v${2 * CASE}H0z"/><path fill="${band.cases[1]}" d="M0 0h${CASE}v${2 * CASE}h${CASE}v-${CASE}H0z"/></pattern></defs><path class="damier" fill="url(#damier)" d="${band.plein}"/>` : ''}${
-    band ? `<g class="band" stroke-width="${band.w}"><path style="stroke-width:${band.w + 1.5}"/><path style="stroke:${band.clair}"/><path style="stroke:${band.fonce}"/><circle cx="${band.x}" cy="${band.y}" r="${rayon(band)}" style="fill:${band.fonce}"/></g>` : ''}</g></g>`;
+    band?.plein ? `<defs><pattern id="damier" width="${2 * band.case}" height="${2 * band.case}" patternUnits="userSpaceOnUse"><path fill="${band.cases[0]}" d="M0 0h${2 * band.case}v${2 * band.case}H0z"/><path fill="${band.cases[1]}" d="M0 0h${band.case}v${2 * band.case}h${band.case}v-${band.case}H0z"/></pattern></defs><path class="damier" fill="url(#damier)" d="${band.plein}"/>` : ''}${
+    band ? `<g class="band" stroke-width="${band.w}"><path style="stroke-width:${band.halo}"/><path style="stroke:${band.clair}"/><path style="stroke:${band.fonce}"/><circle cx="${band.x}" cy="${band.y}" r="${rayon(band)}" style="fill:${band.fonce};stroke-width:${.9 * band.fin}"/></g>` : ''}</g></g>`;
   cancelAnimationFrame(reveal); if (!band) return;
   const [halo, clair, fonce] = $('model').querySelectorAll('.band path'), t0 = performance.now(), T = Math.min(900, 250 + band.l * 9), anime = fresh && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const unroll = () => {
@@ -397,18 +399,18 @@ function drawModel(d, on, next) {
   };
   unroll();
 }
-const rayon = band => Math.max(1.5, band.w * .5) + .5;      // la pastille, là où commencer ou reprendre
+const rayon = band => (Math.max(1.5, band.w * .5) + .5) * band.fin;      // la pastille, là où commencer ou reprendre
 // Le même modèle, tracé dans un canvas dont le repère est celui de la page.
 function modelOn(g) {
   const { p, band, grey, alpha } = scene; g.save(); g.translate(p.x, p.y); g.scale(p.k, p.k); g.globalAlpha = alpha; contours(g, grey, .9 * finesseGris());
   if (band?.plein) {
     const c = document.createElement('canvas'), q = c.getContext('2d'); c.width = c.height = 2; q.fillStyle = band.cases[0]; q.fillRect(0, 0, 2, 2); q.fillStyle = band.cases[1]; q.fillRect(0, 0, 1, 1); q.fillRect(1, 1, 1, 1);
-    const f = g.createPattern(c, 'repeat'); f.setTransform(new DOMMatrix([CASE, 0, 0, CASE, 0, 0])); g.globalAlpha = VOILE; g.imageSmoothingEnabled = false; g.fillStyle = f; g.fill(path(band.plein)); g.imageSmoothingEnabled = true;
+    const f = g.createPattern(c, 'repeat'); f.setTransform(new DOMMatrix([band.case, 0, 0, band.case, 0, 0])); g.globalAlpha = VOILE; g.imageSmoothingEnabled = false; g.fillStyle = f; g.fill(path(band.plein)); g.imageSmoothingEnabled = true;
   }
   g.globalAlpha = 1;
   if (band) {
     const [a, b] = band.traces ||= rayures(band).map(d => new Path2D(d));
-    for (const [c, w, q] of [['#ffffffe6', band.w + 1.5, a], [band.clair, band.w, a], [band.fonce, band.w, b]]) { g.lineCap = q === b ? 'butt' : 'round'; g.strokeStyle = c; g.lineWidth = w; g.stroke(q); }
+    for (const [c, w, q] of [['#ffffffe6', band.halo, a], [band.clair, band.w, a], [band.fonce, band.w, b]]) { g.lineCap = q === b ? 'butt' : 'round'; g.strokeStyle = c; g.lineWidth = w; g.stroke(q); }
   }
   g.restore();
 }
@@ -523,16 +525,26 @@ function end() {
   }
   const fini = reussi && complete(current, d); refresh(); save(current.id); if (!cale(fini) && !trouble) prepare(m); veille();
   if (rate) note(pt, 'Suis la bande rayée');
-  if (fini) { const e = stars(d.average); sons.fini(e); Fete.acheve($('stage'), e); }      // la dernière forme : la fête commence tout de suite, même sans toucher Terminer
+  if (fini) { const e = stars(d.average); sons.fini(e); Fete.acheve($('stage'), e); suivante(); }      // la dernière forme : la fête commence tout de suite, même sans toucher Terminer
   else if (reussi) {
     const { g, n, s } = reussi, b = box(s), ici = onScreen({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
     sons.forme(g, current.strokes.length); if (s.r) Fete.forme($('stage'), { ...ici, couleur: s.c });
     note(pt, `${n} ${praise(n)}`, suivante());
   }
 }
+// Un détail plus petit que PETIT à l'écran vient au milieu, assez grand pour être suivi ; quand la forme suivante est grande, la vue revient.
+const PETIT = 62, LARGE = 240, CRANS = [2.5, 5, 9, 14];      // tailles à l'écran (px) ; zooms possibles, peu nombreux pour ne pas bouger à chaque forme
+function approche(d, i, anime = true) {
+  const { p } = d.guides()[i], b = box({ p, w: 0 }), t = Math.max(b.x1 - b.x0, b.y1 - b.y0, 1), k0 = v.k / view.zoom, ins = hud.insets(), libre = Math.min($('stage').clientHeight - ins.top - ins.bottom, $('stage').clientWidth - ins.left - ins.right);
+  if (t * k0 >= PETIT) return null; const vu = t * v.k, gros = finesse(i) * place(d).k, k = vu >= PETIT && vu <= Math.min(LARGE, libre * .8) && gros * v.k < 15 ? v.k : k0 * (CRANS.find(z => t * k0 * z >= 90 || gros * k0 * z >= 8) ?? CRANS.at(-1));
+  proche = true; return view.centre({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, k);
+}
+let proche = false;                        // la vue s'est approchée d'elle-même
 // Zoomé, l'élément suivant peut être hors de l'écran, sans que rien le dise : la vue s'y déplace. Rend la vue où l'on arrive.
 function suivante() {
-  const d = doc(), i = d.next(current.strokes.length); if (view.home || i < 0) return v;
+  const d = doc(), i = d.next(current.strokes.length); if (!guiding()) { if (proche) { proche = false; view.reset(true); } return v; }
+  if (detaille()) { const w = approche(d, i); if (w) return w; if (proche) { proche = false; view.reset(true); return view.but; } }
+  if (view.home) return v;
   const { p, u } = d.guides()[i], r = 2 * u, b = box({ p, w: 2 * r }); return view.montre({ x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 }, 8);
 }
 const croise = (a, b) => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
@@ -577,7 +589,7 @@ function note(at, text, w = v) {
 /* ---------- Boutons ---------- */
 function change(f) { if (geste) return; f(doc()); refresh(); save(current.id); veille(); }
 function step(back, said) {
-  const d = doc(), s = (back ? d.steps : d.undone).at(-1), { ancien, actif } = d; if (geste || !s) return;
+  const d = doc(), s = (back ? d.steps : d.undone).at(-1), { ancien, actif } = d; if (geste || !s) return; const avant = d.next(current.strokes.length);
   change(() => {
     const pile = d.pile; if (back) d.undo(); else d.redo();
     if (s.libre) { d.free = !back; d.actif = back ? d.pile.includes(0) ? 0 : d.pile[0] : d.pile.find(id => !pile.includes(id)); }      // ajouter ce calque avait quitté le guide : l'annuler y ramène
@@ -590,6 +602,7 @@ function step(back, said) {
   else if (ancien) { if (!dansLines(s)) layer('ink'); layer('lines'); }
   else if (s.t === 'vide') COUCHES.forEach(layer);
   else { const id = d.coucheDe(s); if (id === 'ink' || duree() < 40) layer(id); else { trouble = true; $('paper').dataset.flou = ''; retouche(s); veille(); } }      // un autre calque, et un gros dessin : vite et grossier d'abord
+  if (detaille() && !ancien && avant !== d.next(current.strokes.length)) suivante();
   if (said) { const i = hud.insets(), W = $('stage').clientWidth; note({ x: (W / 2 - v.x) / v.k, y: (i.top + 80 - v.y) / v.k }, back ? 'Annulé' : 'Rétabli'); }
 }
 // Le panneau des calques. Dessiner sur un autre calque que celui du modèle, c'est dessiner librement.
@@ -614,12 +627,12 @@ const calls = {
     for (const k of ['brush', 'opacity', 'color', 'auto', 'keepLines', 'loupe', 'lissage', 'aide', 'sons']) if (p[k] !== undefined) prefs[k] = p[k];
     if (p.ghost !== undefined) ghost = p.ghost; if (p.sons !== undefined) sons.actif = p.sons;
     keepSoon();
-    if (p.free !== undefined) { $('toast').classList.remove('show'); change(d => { d.free = p.free; }); if (!cale()) refait(); } else refresh();
+    if (p.free !== undefined) { $('toast').classList.remove('show'); change(d => { d.free = p.free; }); if (!cale()) refait(); if (detaille()) suivante(); } else refresh();
   }
 };
 const sons = Sons.create({ actif: prefs.sons }), hud = Hud.create(calls);
 $('no').onclick = () => $('ask').close();
-$('yes').onclick = () => { $('ask').close(); change(d => d.clear()); layout(); };
+$('yes').onclick = () => { $('ask').close(); change(d => d.clear()); layout(); if (detaille()) suivante(); };
 $('oteNon').onclick = () => $('oter').close();
 $('oteOui').onclick = async () => {
   $('oter').close(); const { id } = current; if (!await range(MODELE + id, null)) return toast('Le modèle n’a pas pu être supprimé. Réessaie.');
@@ -687,6 +700,14 @@ function showGalerie() {
       async supprimer() { d.steps = []; await save(m.id); delete drawings[m.id]; } };
   }), openDrawing, showHome);
 }
+
+// Et si un iOS n'écoute pas le style : le deuxième toucher rapproché, et le pincement hors de la feuille, sont arrêtés ici. Sur un bouton, on laisse passer : toucher vite deux fois Annuler doit annuler deux fois.
+let touche = { t: -1e9, x: 0, y: 0 };
+document.addEventListener('touchend', e => {
+  const q = e.changedTouches[0], vif = e.target.closest?.('button:not(:disabled),a,input,label,select'), deux = e.timeStamp - touche.t < 400 && Math.hypot(q.clientX - touche.x, q.clientY - touche.y) < 60;
+  touche = { t: e.timeStamp, x: q.clientX, y: q.clientY }; if (deux && !vif && !e.touches.length && e.cancelable) e.preventDefault();
+}, { passive: false });
+for (const n of ['gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
 
 /* ---------- Démarrage ---------- */
 // L'appli part en arrière-plan : le trait en cours est gardé (avant que la vue n'y touche), les réglages aussi.

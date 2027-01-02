@@ -1,12 +1,13 @@
 // Une image du téléphone devient un modèle à dessiner : des formes pleines qui se superposent, du fond vers l'avant. Rien ne quitte l'appareil.
-//   Importer.formes(imageData, { niveau })   fonction pure. niveau : 'simple' (15 à 25 formes), 'moyen' (35 à 50), 'fin' (70 à 100)
-//     rend { el: [{ f: '#rrggbb', d: 'M…Z' }], w, h } : image centrée dans 0..100, large de w et haute de h
+//   Importer.formes(imageData, { niveau })   fonction pure. niveau : 'simple' (20 à 35 formes), 'moyen' (40 à 80), 'fin' (80 à 180)
+//     rend { el: [{ f: '#rrggbb', d: 'M…Z' } ou, pour un trait, { c, d, w }], w, h } : image centrée dans 0..100, large de w et haute de h
 //   Importer.ouvrir({ fini(modele), annule() })   la fenêtre pour choisir l'image et le niveau
 //     modele : { id: 'import-…', name, niveau: 4, importe: true, el, strokes, ink }
 // Le même fichier sert de Worker, pour que la page ne se fige pas pendant le calcul. À charger avec importer.css.
 (function (root) {
   const COTE = 420;                                                      // le calcul se fait sur une image de 420 px de grand côté
-  const NIVEAUX = { simple: { min: 15, vise: 21, max: 25, traits: 3 }, moyen: { min: 35, vise: 43, max: 50, traits: 6 }, fin: { min: 70, vise: 88, max: 100, traits: 12 } };
+  // vise et max : les grandes formes ; traits : les lignes ; zones et oeil : combien de gros plans, et combien de formes dans chacun. min et tout : ce que cela donne en tout.
+  const NIVEAUX = { simple: { min: 15, tout: 40, vise: 20, max: 24, traits: 3, zones: 2, oeil: 5 }, moyen: { min: 35, tout: 95, vise: 40, max: 46, traits: 6, zones: 4, oeil: 9 }, fin: { min: 70, tout: 200, vise: 82, max: 94, traits: 14, zones: 6, oeil: 16 } };
   const masqueDe = (A, f) => { const M = new Uint8Array(A.length); for (let i = 0; i < M.length; i++) M[i] = f(A[i], i) ? 1 : 0; return M; };
   const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
 
@@ -28,12 +29,13 @@
 
   /* ---------- L'image, réduite ---------- */
   // Trois plans Lab, et vide : ce qui est transparent jusqu'au bord. Un trou transparent à l'intérieur devient du papier blanc.
-  function reduit({ data, width: w, height: h }) {
-    const e = COTE / Math.max(w, h), W = Math.max(4, Math.round(w * e)), H = Math.max(4, Math.round(h * e)), n = W * H, C = [0, 1, 2].map(() => new Float32Array(n)), vide = new Uint8Array(n);
-    const doux = e > 1 && e < 3;                                         // agrandir un peu : en fondu ; beaucoup (une icône) : en gardant les carrés nets
+  // z : seulement ce rectangle { x, y, w, h } de l'image, agrandi en fondu.
+  function reduit({ data, width, height }, cote = COTE, z = null) {
+    const w = z ? z.w : width, h = z ? z.h : height, ox = z ? z.x : 0, oy = z ? z.y : 0, e = cote / Math.max(w, h), W = Math.max(4, Math.round(w * e)), H = Math.max(4, Math.round(h * e)), n = W * H, C = [0, 1, 2].map(() => new Float32Array(n)), vide = new Uint8Array(n);
+    const doux = e > 1 && (z || e < 3);                                         // agrandir un peu : en fondu ; beaucoup (une icône) : en gardant les carrés nets
     for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
       let r = 0, v = 0, b = 0, a = 0, t = 0;
-      const pixel = (px, py, k) => { const q = 4 * (py * w + px), o = data[q + 3] * k; r += data[q] * o; v += data[q + 1] * o; b += data[q + 2] * o; a += o; t += k; };
+      const pixel = (px, py, k) => { const q = 4 * ((py + oy) * width + px + ox), o = data[q + 3] * k; r += data[q] * o; v += data[q + 1] * o; b += data[q + 2] * o; a += o; t += k; };
       if (doux) {
         const fx = Math.max(0, Math.min(w - 1, (x + .5) * w / W - .5)), fy = Math.max(0, Math.min(h - 1, (y + .5) * h / H - .5)), x0 = fx | 0, y0 = fy | 0, x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), u = fx - x0, s = fy - y0;
         pixel(x0, y0, (1 - u) * (1 - s)); pixel(x1, y0, u * (1 - s)); pixel(x0, y1, (1 - u) * s); pixel(x1, y1, u * s);
@@ -166,18 +168,18 @@
     return (e * (.3 + .7 * net)) ** 2 * aire ** .62 * epais * epais * p.s * (1.15 - .3 * dedans);
   }
   function fusions(G, u) {
-    const T = tas(), ordre = []; G.forEach((g, i) => { g.id = i; g.vif = true; });
+    const T = tas(), ordre = [], couts = []; G.forEach((g, i) => { g.id = i; g.vif = true; });
     const pousse = (a, b) => T.met({ v: perte(a, b, u), a: a.id, b: b.id, ga: a.g, gb: b.g });
     for (const g of G) for (const j of g.v.keys()) if (j > g.id) pousse(g, G[j]);
     while (T.n) {
       const e = T.prend(); let a = G[e.a], b = G[e.b]; if (!a.vif || !b.vif || a.g !== e.ga || b.g !== e.gb) continue;
       if (a.n < b.n) [a, b] = [b, a];
-      const t = a.n + b.n, commun = a.v.get(b.id)[0]; a.c = a.c.map((c, k) => (c * a.n + b.c[k] * b.n) / t); a.s = (a.s * a.n + b.s * b.n) / t; a.n = t; a.t += b.t - 2 * commun; a.g++; b.vif = false; ordre.push([a.id, b.id]);
+      const t = a.n + b.n, commun = a.v.get(b.id)[0]; a.c = a.c.map((c, k) => (c * a.n + b.c[k] * b.n) / t); a.s = (a.s * a.n + b.s * b.n) / t; a.n = t; a.t += b.t - 2 * commun; a.g++; b.vif = false; ordre.push([a.id, b.id]); couts.push(e.v);
       a.v.delete(b.id); b.v.delete(a.id);
       for (const [j, [l, d, t]] of b.v) { const o = G[j], x = a.v.get(j); o.v.delete(b.id); const m = x ? [x[0] + l, x[1] + d, x[2] + t] : [l, d, t]; a.v.set(j, m); o.v.set(a.id, m); }
       for (const j of a.v.keys()) pousse(a, G[j]);
     }
-    return ordre;
+    return [ordre, couts];
   }
 
   const peau = (L, a, b) => { const c = Math.hypot(a, b), t = Math.atan2(b, a); return L > 42 && c > 11 && c < 46 && t > .45 && t < 1.45; };
@@ -192,9 +194,69 @@
   // Tout ce qui ne dépend pas du niveau.
   function prepare(img) {
     if (!img?.width || !img.height || !img.data) throw Error('image vide');
-    const I = reduit(img), { W, H, n, vide } = I, u = 100 / Math.max(W, H), { S: brut, noir } = sansContours(I);
-    const S = lisse(lisse(brut, W, H, vide, 90), W, H, vide, 60), interet = regard(S, W, H, n), { E, k } = morceaux(palette(S, vide, n), W, n);
-    const J = { ...I, u, noir, S, interet, E, k }; J.ordre = fusions(graphe(E, k, J), u); return J;
+    // Ce qui est repris en gros plan s'efface de l'image : les grandes formes passent dessous, sans rien en deviner.
+    let I = reduit(img), net = img; const zones = []; for (const z of reperes(I, img)) { const g = gros(net, z); if (!g) continue; if (net === img) net = { width: img.width, height: img.height, data: img.data.slice() }; bouche(net, g); zones.push(g); }
+    const visage = traitsDuVisage(reduit(net), net, zones);
+    if (zones.length) I = reduit(net); return Object.assign(analyse(I), { zones, visage, grand: Math.max(img.width, img.height) });
+  }
+  function analyse(I, pres = false) {
+    const { W, H, n, vide } = I, u = 100 / Math.max(W, H), { S: net, noir } = sansContours(I), brut = pres ? I.C : net, S = lisse(lisse(brut, W, H, vide, 90), W, H, vide, 60), interet = pres ? milieu(W, H) : regard(S, W, H, n), { E, k } = morceaux(pres ? majorite(palette(S, vide, n), W, n) : palette(S, vide, n), W, n);
+    const J = { ...I, u, noir, S, interet, E, k, pres }; [J.ordre, J.couts] = fusions(graphe(E, k, J), u); return J;
+  }
+  const milieu = (W, H) => Float32Array.from({ length: W * H }, (_, i) => { const x = (i % W + .5) / W - .5, y = ((i / W | 0) + .5) / H - .5; return 5 * (1.15 - 1.6 * (x * x + y * y)); });
+
+  // En gros plan, les bords agrandis font des centaines de miettes : chacune prend la couleur la plus fréquente autour d'elle.
+  function majorite(A, W, n) {
+    for (let tour = 0; tour < 3; tour++) { const B = A.slice(); for (let i = W + 1; i < n - W - 1; i++) { const a = A[i]; if (a < 0) continue; let m = a, nm = 0; for (let dy = -W; dy <= W; dy += W) for (let dx = -1; dx < 2; dx++) { const c = A[i + dy + dx]; if (c < 0) continue; let q = c === a ? .5 : 0; for (let ey = -W; ey <= W; ey += W) for (let ex = -1; ex < 2; ex++) if (A[i + ey + ex] === c) q++; if (q > nm) { nm = q; m = c; } } B[i] = m; } A = B; }
+    return A;
+  }
+
+  /* ---------- Les gros plans : les yeux, et tout ce qui est petit et chargé ---------- */
+  // Un œil, une bouche : une petite tache chargée, au milieu d'une couleur unie. On compare un disque à l'anneau qui l'entoure, à toutes les tailles.
+  // Rend des carrés de l'image d'origine, du plus utile au moins utile.
+  function reperes({ W, H, n, C, vide, k: morceauxVus }, img) {
+    const [L, A, B] = C, K = Math.max(img.width, img.height) / COTE, bons = [], med = v => { v.sort((a, b) => a - b); return v[v.length >> 1]; }, cercle = m => Array.from({ length: m }, (_, i) => [Math.cos(i / m * 2 * Math.PI), Math.sin(i / m * 2 * Math.PI)]), anneau = cercle(20), tours = [.25, .5, .75, .95].map((q, i) => cercle(6 + 5 * i).map(([x, y]) => [x * q, y * q])).flat();
+    for (const R of [9, 13, 18, 25, 34]) for (let cy = R >> 1; cy < H - R / 2; cy += Math.max(3, R / 3.5 | 0)) for (let cx = R >> 1; cx < W - R / 2; cx += Math.max(3, R / 3.5 | 0)) {
+      const l = [], a = [], b = []; let dehors = 0, pres = 0;
+      // D'abord un coup d'œil : huit points de l'anneau, sans grand écart de clarté ? La plupart des endroits s'arrêtent là.
+      const vite = []; for (let q = 0; q < 20; q += 2.5) { const [x, y] = anneau[q | 0], X = Math.round(cx + x * R * 1.2), Y = Math.round(cy + y * R * 1.2); if (X >= 0 && Y >= 0 && X < W && Y < H) vite.push(L[Y * W + X]); } if (vite.length < 5) continue; vite.sort((a, b) => a - b); const mi = vite[vite.length >> 1]; for (const v of vite) if (Math.abs(v - mi) < 15) pres++; if (pres < 4) continue;
+      for (const q of [1.12, 1.3]) for (const [x, y] of anneau) { const X = Math.round(cx + x * R * q), Y = Math.round(cy + y * R * q); if (X < 0 || Y < 0 || X >= W || Y >= H || vide[Y * W + X]) { dehors++; continue; } const i = Y * W + X; l.push(L[i]); a.push(A[i]); b.push(B[i]); }
+      if (dehors > 8) continue; const c = [med(l.slice()), med(a.slice()), med(b.slice())]; let uni = 0; for (let i = 0; i < l.length; i++) if (Math.hypot(l[i] - c[0], a[i] - c[1], b[i] - c[2]) < 13) uni++; uni /= 40; if (uni < .6) continue;
+      let s = 0, sombre = 0, claire = 0, vive = 0, m = 0; for (const [x, y] of tours) { const X = Math.round(cx + x * R), Y = Math.round(cy + y * R), i = Y * W + X; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; m++; const dl = L[i] - c[0], dc = Math.hypot(A[i] - c[1], B[i] - c[2]), d = Math.hypot(dl, dc); if (d < 12) continue; s += Math.min(45, d); if (dl < -22) sombre++; else if (dl > 7) claire++; else if (dc > 16) vive++; }
+      const t = [sombre, claire, vive].map(v => Math.min(1, v / m * 7)).sort((a, b) => b - a), charge = t[0] * .35 + t[1] + t[2] * .5; if (s / m < 5) continue;
+      bons.push({ cx, cy, R, peau: peau(...c) ? c : null, m: s / m * charge * uni * uni * (peau(...c) ? 3 : 1) * Math.sqrt(R / 16) });
+    }
+    bons.sort((a, b) => b.m - a.m); const pris = [];
+    for (const z of bons) { if (pris.length >= ZONES || z.m < SEUIL || z.m < pris[0]?.m * .4) break; if (pris.every(p => Math.hypot(p.cx - z.cx, p.cy - z.cy) > .85 * (p.R + z.R))) pris.push(z); }
+    return pris.map(({ cx, cy, R, m, peau }) => { const r = R * 1.35 + 2, x = Math.max(0, Math.floor((cx - r) * K)), y = Math.max(0, Math.floor((cy - r) * K)); return { m, cx, cy, R, peau, x, y, w: Math.min(img.width, Math.ceil((cx + r) * K)) - x, h: Math.min(img.height, Math.ceil((cy + r) * K)) - y }; });
+  }
+  const ZONES = 6, SEUIL = 15;
+  function gros(img, z) {
+    const J = analyse(reduit(img, Math.max(150, Math.min(240, Math.max(z.w, z.h) * 2.5)), z), true); J.z = z; J.cadre = z;
+    J.utiles = J.couts.filter(v => v > PERTE).length + 1; const p = viser(J, 16, 5); if (!p.total) return null; J.fin = p; return J;
+  }
+  const PERTE = 60;
+  // Le nez, la bouche, les taches de rousseur : trop fins pour faire une forme. Une fois les yeux mis de côté, on regarde de plus près la peau qui les entoure.
+  function traitsDuVisage({ W, H, n, C }, img, zones) {
+    const K = Math.max(img.width, img.height) / COTE, vu = new Uint8Array(n), out = [];
+    for (const { z } of zones.slice(0, 4)) {
+      if (!z.peau) continue; const q = []; let x0 = W, y0 = H, x1 = 0, y1 = 0, nb = 0, s = -1;
+      for (let a = 0; a < 24 && s < 0; a++) { const x = Math.round(z.cx + z.R * 1.2 * Math.cos(a * Math.PI / 12)), y = Math.round(z.cy + z.R * 1.2 * Math.sin(a * Math.PI / 12)), i = y * W + x; if (x >= 0 && y >= 0 && x < W && y < H && ecart([C[0][i], C[1][i], C[2][i]], z.peau) < 9) s = i; }
+      if (s < 0 || vu[s]) continue; vu[s] = 1; q.push(s);
+      while (q.length) { const i = q.pop(), x = i % W, y = i / W | 0; nb++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); for (const j of voisins(i, W, n)) if (!vu[j] && ecart([C[0][j], C[1][j], C[2][j]], z.peau) < 15) { vu[j] = 1; q.push(j); } }
+      const c = Math.max(x1 - x0, y1 - y0) + 9; if (nb < 400 || c > COTE * .7) continue;
+      const x = Math.max(0, Math.floor((x0 - 4) * K)), y = Math.max(0, Math.floor((y0 - 4) * K)), w = Math.min(img.width, Math.ceil((x1 + 5) * K)) - x, h = Math.min(img.height, Math.ceil((y1 + 5) * K)) - y, J = analyse(reduit(img, Math.min(COTE, Math.max(w, h) * 2), { x, y, w, h }), true), { A, G } = carte(J, Math.min(J.k, 14));
+      J.z = { x, y, w, h }; J.cadre = J.z; J.petits = details(J, A, G, 12, g => ecart(g.c, z.peau) < 16); if (J.petits.length) out.push(J);
+    }
+    return out;
+  }
+  // Peint ce que couvrent les formes du gros plan avec la couleur d'à côté, dans l'image d'origine.
+  function bouche({ data, width }, J) {
+    const { W, H, n, z } = J, M = J.fin.pris, D = distance(M, W, H), de = new Int32Array(n).fill(-1); let file = [];
+    for (let i = 0; i < n; i++) if (D[i] > 26) { de[i] = i; file.push(i); } if (!file.length) return;
+    while (file.length) { const suite = []; for (const i of file) for (const j of voisins(i, W, n)) if (de[j] < 0) { de[j] = de[i]; suite.push(j); } file = suite; }
+    const src = data.slice ? i => { const x = z.x + Math.min(z.w - 1, (i % W + .5) * z.w / W | 0), y = z.y + Math.min(z.h - 1, ((i / W | 0) + .5) * z.h / H | 0); return 4 * (y * width + x); } : null, copie = new Uint8ClampedArray(4 * n); for (let i = 0; i < n; i++) { const q = src(i); for (let c = 0; c < 4; c++) copie[4 * i + c] = data[q + c]; }
+    for (let y = 0; y < z.h; y++) for (let x = 0; x < z.w; x++) { const i = Math.min(H - 1, (y + .5) * H / z.h | 0) * W + Math.min(W - 1, (x + .5) * W / z.w | 0); if (de[i] === i) continue; const q = 4 * ((z.y + y) * width + z.x + x); for (let c = 0; c < 4; c++) data[q + c] = copie[4 * de[i] + c]; }
   }
 
   /* ---------- Une carte propre de K zones ---------- */
@@ -217,7 +279,7 @@
     // Les miettes, et les restes de contour noir là où deux traits se croisent, rejoignent la voisine la plus proche en couleur.
     for (let tour = 0; tour < 6; tour++) {
       const m = morceaux(A, W, n), G = graphe(m.E, m.k, I), vers = Int32Array.from({ length: m.k }, (_, i) => i); let change = false;
-      G.forEach((g, i) => { const aire = g.n * u * u, epais = 2 * g.n / g.t * u; let noirceur = 0; for (const [, , t] of g.v.values()) noirceur += t / g.t; if (!g.v.size || aire >= 1.6 && epais >= .55 && !(g.c[0] < 24 && aire < 9 && epais < 1.9 && noirceur > 16)) return; let d = 1e9; for (const [j, [l, , t]] of g.v) { const e = ecart(g.c, G[j].c) * (1 + t / l / 15) / (.3 + l / g.t); if (vers[j] === j && e < d) { d = e; vers[i] = j; change = true; } } });
+      G.forEach((g, i) => { const aire = g.n * u * u, epais = 2 * g.n / g.t * u; let noirceur = 0; for (const [, , t] of g.v.values()) noirceur += t / g.t; if (!g.v.size || aire >= (I.pres ? 4 : 1.6) && epais >= (I.pres ? 1.15 : .55) && !(g.c[0] < 24 && aire < 9 && epais < 1.9 && noirceur > 16)) return; let d = 1e9; for (const [j, [l, , t]] of g.v) { const e = ecart(g.c, G[j].c) * (1 + t / l / 15) / (.3 + l / g.t); if (vers[j] === j && e < d) { d = e; vers[i] = j; change = true; } } });
       A = m.E; if (!change) return { A, G };
       for (let i = 0; i < n; i++) if (A[i] >= 0) A[i] = vers[A[i]];
     }
@@ -298,13 +360,13 @@
     courbes(p.slice(0, ou + 1), t1, t, tol, sortie); courbes(p.slice(ou), [-t[0], -t[1]], t2, tol, sortie);
   }
   // Un contour fermé (unités du modèle) → chemin SVG. Les vrais coins restent des coins.
-  function chemin(pts, tol) {
+  function chemin(pts, tol, vers) {
     const P = regulier(pts, .3), n = P.length, at = i => P[(i % n + n) % n], K = Math.min(5, n >> 3), angle = [];
     for (let i = 0; i < n; i++) { const a = at(i - K), b = at(i), c = at(i + K), u = unit(b[0] - a[0], b[1] - a[1]), v = unit(c[0] - b[0], c[1] - b[1]); angle.push(Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1])))); }
     const coins = []; for (let i = 0; i < n; i++) if (angle[i] > .95) { let m = true; for (let k = 1; k <= K; k++) if (angle[(i + k) % n] > angle[i] || angle[(i - k + n) % n] >= angle[i]) { m = false; break; } if (m) coins.push(i); }
-    const libre = !coins.length; if (libre) coins.push(0); const S = [], f = v => +v.toFixed(1), t = (i, s) => { const b = at(i + 5 * s), c = at(i - 5 * s), q = Math.min(8, n >> 4), d = at(i + q * s), e = at(i + (q >> 2) * s); return libre ? unit(b[0] - c[0], b[1] - c[1]) : unit(d[0] - e[0], d[1] - e[1]); };
+    const libre = !coins.length; if (libre) coins.push(0); const S = [], t = (i, s) => { const b = at(i + 5 * s), c = at(i - 5 * s), q = Math.min(8, n >> 4), d = at(i + q * s), e = at(i + (q >> 2) * s); return libre ? unit(b[0] - c[0], b[1] - c[1]) : unit(d[0] - e[0], d[1] - e[1]); };
     coins.forEach((c, k) => { const z = k + 1 < coins.length ? coins[k + 1] : coins[0] + n, s = []; for (let i = c; i <= z; i++) s.push(at(i)); courbes(s, t(c, 1), t(z, -1), tol, S); });
-    const o = at(coins[0]), g = p => `${f(Math.max(0, Math.min(100, p[0])))} ${f(Math.max(0, Math.min(100, p[1])))}`; return `M${g(o)}` + S.map(b => `C${b.map(g).join(' ')}`).join('') + 'Z';
+    const o = at(coins[0]), g = ecrit(vers); return `M${g(o)}` + S.map(b => `C${b.map(g).join(' ')}`).join('') + 'Z';
   }
 
   /* ---------- L'empilement ---------- */
@@ -324,8 +386,13 @@
 
     // L'ordre. Le fond d'abord : un rectangle de la couleur la plus présente au bord. Puis ce qui flotte dessus, les grandes zones (les floues, qui sont au loin, avant les nettes),
     // et chaque détail après sa voisine principale ; une zone posée dans une autre vient toujours après elle.
-    const touche = g => !g.x0 || !g.y0 || g.x1 === W - 1 || g.y1 === H - 1, pareil = (g, c) => ecart(g.c, c) < 7, grand = .02 * n, tri = [...G].sort((a, b) => b.plein - a.plein), enfants = new Map(), tete = [], flotte = [];
-    let fond = null, m = 0; if (plein) for (const g of G) if (touche(g)) { let s = 0; for (const h of G) if (touche(h) && ecart(g.c, h.c) < 9) s += Math.sqrt(h.n) * (h.v.size + 1); if (s > m) { m = s; fond = g; } }
+    const pareil = (g, c) => ecart(g.c, c) < 7, grand = .02 * n, tri = [...G].sort((a, b) => b.plein - a.plein), enfants = new Map(), tete = [], flotte = [];
+    const touche = g => !g.x0 || !g.y0 || g.x1 === W - 1 || g.y1 === H - 1;
+    // Dans un gros plan, ce qui touche le bord, ou s'en approche trop, est l'affaire des grandes formes : c'est le sol sur lequel les autres se posent.
+    const { cadre } = I, sol = cadre ? masqueDe(G, g => touche(g) || Math.hypot((g.x0 + g.x1) / 2 - W / 2, (g.y0 + g.y1) / 2 - H / 2) > .38 * W) : null;
+    // Un bout de contour entre deux de ces grandes formes n'est pas un détail non plus.
+    if (sol) for (let t = 0; t < 2; t++) for (const g of G) if (!sol[g.id] && 2 * g.n / g.t < .07 * W) { const l = [...g.v].filter(([j]) => sol[j]).map(([, q]) => q[0]).sort((a, b) => b - a); if (l.length > 1 && l.reduce((a, b) => a + b) > .8 * g.t && l[1] > .15 * g.t) sol[g.id] = 1; }
+    let fond = null, m = 0; if (plein && !cadre) for (const g of G) if (touche(g)) { let s = 0; for (const h of G) if (touche(h) && ecart(g.c, h.c) < 9) s += Math.sqrt(h.n) * (h.v.size + 1); if (s > m) { m = s; fond = g; } }
     tri.forEach((g, r) => {
       let p = null, l = 0, f = 0, t = 1, d = 0; for (const [j, [q, e]] of g.v) { const o = G[j]; t += q; d += e; if (o.plein > g.plein && q > l) { l = q; p = o; } if (fond && pareil(o, fond.c)) f += q; }
       g.flou = Math.max(1, Math.min(3, 27 * t / (d + 1))); g.rang = g.plein * g.flou ** 2 * (touche(g) ? 1.5 : 1);
@@ -338,14 +405,16 @@
     const rang = new Int32Array(G.length).fill(-1), dessus = new Int32Array(n).fill(-1); let formes = [];
     const pose = g => { const { x0, y0, w, M } = g.m; for (let i = 0; i < M.length; i++) if (M[i]) dessus[(y0 + (i / w | 0)) * W + x0 + i % w] = g.id; rang[g.id] = formes.length; formes.push(g); };
     if (fond) dessus.fill(fond.id);
+    if (sol) { const file = []; for (let i = 0; i < n; i++) if (A[i] >= 0 && sol[A[i]]) { dessus[i] = A[i]; file.push(i); } for (const i of file) for (const j of voisins(i, W, n)) if (dessus[j] < 0) { dessus[j] = dessus[i]; file.push(j); } }
     for (const g of suite) {
-      if (g === fond) { rang[g.id] = 0; formes.push(g); continue; }
+      if (sol?.[g.id]) continue; if (g === fond) { rang[g.id] = 0; formes.push(g); continue; }
       let t = 0; const meme = masqueDe(G, h => pareil(g, h.c)); for (let y = g.y0; y <= g.y1; y++) for (let x = g.x0, i = y * W + x; x <= g.x1; x++, i++) if (A[i] === g.id && dessus[i] >= 0 && meme[dessus[i]]) t++;
       if (t < .9 * g.n) pose(g);
     }
 
     petits ??= details(I, A, G, traits);
-    return { total: formes.length + petits.length, petits, dessine() {
+    const pris = new Uint8Array(cadre ? n : 0); if (cadre) { for (const g of formes) { const { x0, y0, w, M } = g.m; for (let i = 0; i < M.length; i++) if (M[i]) pris[(y0 + (i / w | 0)) * W + x0 + i % w] = 1; } for (const t of petits) for (const [x, y] of t.ligne) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) pris[Math.max(0, Math.min(H - 1, (y | 0) + b)) * W + Math.max(0, Math.min(W - 1, (x | 0) + a))] = 1; }
+    return { total: formes.length + petits.length, petits, pris, A, dessine(vers) {
     const el = [];
     // La couleur montrée est celle du cœur de la zone : au bord, les pixels sont déjà mêlés à la voisine.
     for (const g of G) { g.coeur = [0, 0, 0]; g.k = 0; }
@@ -364,54 +433,74 @@
         const X = Math.max(0, Math.min(W - 1, x0 + x)) - x0, Y = Math.max(0, Math.min(H - 1, y0 + y)) - y0; if ((X !== x || Y !== y) && X >= 0 && Y >= 0 && X < w && Y < h) N[y * w + x] = N[Y * w + X];
       }
       const c = tour(N, w, h, s); if (!c) return;
-      const p = c.map(([x, y]) => [ox + Math.max(0, Math.min(W, x + x0)) * u, oy + Math.max(0, Math.min(H, y + y0)) * u]); ajoute(el, g.teinte, p);
+      const p = c.map(([x, y]) => [ox + Math.max(0, Math.min(W, x + x0)) * u, oy + Math.max(0, Math.min(H, y + y0)) * u]); ajoute(el, g.teinte, p, vers);
     });
-    for (const t of petits) ajoute(el, t.c, t.p.map(([x, y]) => [ox + x * u, oy + y * u]));
+    for (const t of petits) { const p = t.p.map(([x, y]) => [ox + x * u, oy + y * u]); if (t.rond) ajoute(el, t.c, p, vers); else trait(el, t.c, p, t.w * u, vers); }
     return el;
     } };
   }
-  function ajoute(el, c, p) {
-    const l = long(p); if (l < 4.5) return;
-    if (l < 7.6) { const k = 7.6 / l, x = p.reduce((s, q) => s + q[0], 0) / p.length, y = p.reduce((s, q) => s + q[1], 0) / p.length; p = p.map(q => [x + (q[0] - x) * k, y + (q[1] - y) * k]); }
-    el.push({ f: hexa(c), d: chemin(p, l < 20 ? .15 : .28) });
+  // vers : { k, x, y }, pour remettre un gros plan à sa place et à sa taille. Une forme trop petite pour être suivie grandit un peu ; minuscule, elle disparaît.
+  function ajoute(el, c, p, vers = { k: 1, x: 0, y: 0 }) {
+    const l = long(p) * vers.k, [mini, assez] = vers.k < 1 ? [1.2, 2.2] : [4.5, 7.6]; if (l < mini) return;
+    if (l < assez) { const k = assez / l, x = p.reduce((s, q) => s + q[0], 0) / p.length, y = p.reduce((s, q) => s + q[1], 0) / p.length; p = p.map(q => [x + (q[0] - x) * k, y + (q[1] - y) * k]); }
+    el.push({ f: hexa(c), d: chemin(p, long(p) < 20 ? .15 : .28, vers) });
   }
+  // Un trait : une bouche, un sourcil, un pli. Il se suit comme une ligne, sans se remplir.
+  function trait(el, c, p, w, vers = { k: 1, x: 0, y: 0 }) {
+    if (long([...p, ...p.slice(1, -1).reverse()]) / 2 * vers.k < (vers.k < 1 ? .4 : 2.5)) return; const S = [], e = Math.min(4, p.length - 1); courbes(p, unit(p[e][0] - p[0][0], p[e][1] - p[0][1]), unit(p.at(-1 - e)[0] - p.at(-1)[0], p.at(-1 - e)[1] - p.at(-1)[1]), .2, S);
+    const g = ecrit(vers); el.push({ c: hexa(c), d: `M${g(p[0])}` + S.map(b => `C${b.map(g).join(' ')}`).join(''), w: +Math.max(vers.k < 1 ? .24 : .5, Math.min(1.4, w * vers.k)).toFixed(2) });
+  }
+  const ecrit = ({ k, x, y }) => { const f = v => +Math.max(0, Math.min(100, v)).toFixed(k < 1 ? 2 : 1); return p => `${f(x + p[0] * k)} ${f(y + p[1] * k)}`; };
 
   // Les traits isolés au milieu d'une zone (bouche, sourcil, petit œil) : les plus marqués reviennent à la fin, en formes allongées assez larges pour se suivre au doigt.
-  function details({ W, H, n, u, C, noir, interet, vide }, A, G, combien) {
+  // ou : seulement dans les zones qui répondent oui.
+  function details({ W, H, n, u, C, noir, interet, vide, cadre }, A, G, combien, ou) {
     const B = new Uint8Array(n); for (let i = 0; i < n; i++) { const a = A[i]; voisins(i, W, n); if (vide[i] || A[V[0]] !== a || A[V[1]] !== a || A[V[2]] !== a || A[V[3]] !== a || i < W || i >= n - W || i % W < 1 || i % W > W - 2) B[i] = 1; }
+    // Sur un visage : loin du tour du visage, pour n'en garder que l'intérieur.
+    let coeur = null; if (ou) { const P = masqueDe(A, a => a >= 0 && ou(G[a])), F = new Uint8Array(n).fill(1), q = []; for (let i = 0; i < n; i++) if (!P[i] && (i < W || i >= n - W || i % W === 0 || i % W === W - 1)) { F[i] = 0; q.push(i); } while (q.length) for (const j of voisins(q.pop(), W, n)) if (F[j] && !P[j]) { F[j] = 0; q.push(j); } coeur = distance(masqueDe(F, v => !v), W, H); }
     const D = distance(B, W, H), T = masqueDe(noir, (v, i) => v > 9 && D[i] > 5), pris = new Uint8Array(n), L = [];
     const autour = i => { const x = i % W, r = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, j = i + dy * W + dx; if ((dx || dy) && X >= 0 && X < W && j >= 0 && j < n && T[j] > 0) r.push(j); } return r; };
     const parcours = s => { const avant = new Map([[s, -1]]), q = [s]; for (const i of q) for (const j of autour(i)) if (!avant.has(j)) { avant.set(j, i); q.push(j); } return [q, avant]; };
     // Une bouche part souvent du contour : le trait se prolonge de quelques pixels vers le bord de la zone.
     for (let t = 0; t < 4; t++) { const plus = []; for (let i = 0; i < n; i++) if (!T[i] && noir[i] > 9 && D[i] >= 1 && autour(i).some(j => D[j] >= D[i])) plus.push(i); for (const i of plus) T[i] = 1; }
     for (let s = 0; s < n; s++) if (T[s] > 0 && !pris[s]) {
-      const [q] = parcours(s); for (const i of q) pris[i] = 1; if (q.length < 5) continue;
+      const [q] = parcours(s); for (const i of q) pris[i] = 1; if (q.length < 5 || ou && !ou(G[A[s]])) continue;
       const [q2, av] = parcours(q.at(-1)), ligne = []; for (let i = q2.at(-1); i >= 0; i = av.get(i)) ligne.push([i % W + .5, (i / W | 0) + .5]);
       const fort = q.toSorted((a, b) => noir[b] - noir[a]).slice(0, Math.ceil(q.length / 2)), moy = f => fort.reduce((t, i) => t + f(i), 0) / fort.length, force = moy(i => noir[i]), l = ligne.length * u;
-      if (force < 13 || l < 1.7 && (q.length < 8 || q.length * u * u < .6 || force < 24)) continue;      // un petit point : seulement s'il est bien marqué
+      if (ou ? moy(i => coeur[i]) < 150 || moy(i => D[i]) < 40 : moy(i => D[i]) < 60 || cadre && l < 5) continue;
+      if (force < 13 || !ou && l < 1.7 && (q.length < 8 || q.length * u * u < .6 || force < 24)) continue;      // un petit point : seulement s'il est bien marqué
       if (l < 4 && q.some(i => D[i] <= 2) && !peau(...G[A[s]].c)) continue;      // le bout d'un contour, qui dépasse : on ne le garde que sur un visage
       L.push({ v: force * Math.sqrt(Math.min(l, 9)) * moy(i => interet[i]), c: [0, 1, 2].map(k => moy(i => C[k][i])), ligne, l, larg: q.length / ligne.length * u });
     }
-    return L.filter(t => t.v > 45).sort((a, b) => b.v - a.v).slice(0, combien).map(({ c, ligne, l, larg }) => {
+    return L.filter(t => t.v > (ou ? 25 : 45)).sort((a, b) => b.v - a.v).slice(0, combien).map(({ c, ligne, l, larg }) => {
       let p = ligne; for (let t = 0; t < 6; t++) p = p.map((a, i) => i && i < p.length - 1 ? [0, 1].map(k => (p[i - 1][k] + 2 * a[k] + p[i + 1][k]) / 4) : a);
-      const r = Math.max(.75, Math.min(1.3, larg / 2)) / u, g = [], d = [], N = p.length - 1;
-      if (l < 1.7 || N < 4) { const [x, y] = p[N >> 1], e = Math.max(1.25 / u, r); return { c, p: Array.from({ length: 24 }, (_, i) => [x + e * Math.cos(i * Math.PI / 12), y + e * Math.sin(i * Math.PI / 12)]) }; }
-      p.forEach((a, i) => { const q = p[Math.max(0, i - 2)], s = p[Math.min(N, i + 2)], [x, y] = unit(s[0] - q[0], s[1] - q[1]), e = r * (.55 + .45 * Math.sin(Math.PI * i / N)); g.push([a[0] - y * e, a[1] + x * e]); d.push([a[0] + y * e, a[1] - x * e]); if (!i) g.unshift([a[0] - x * e, a[1] - y * e]); if (i === N) d.push([a[0] + x * e, a[1] + y * e]); });
-      return { c, p: [...g, ...d.reverse()] };
-    });
+      const N = p.length - 1, r = Math.max(.75, Math.min(1.3, larg / 2)) / u;
+      if (l < 1.7 || N < 4) { if (!ou) return null; const [x, y] = p[N >> 1], e = Math.max(1.25 / u, r); return { c, ligne, rond: true, p: Array.from({ length: 24 }, (_, i) => [x + e * Math.cos(i * Math.PI / 12), y + e * Math.sin(i * Math.PI / 12)]) }; }
+      return { c, ligne, p, w: larg / u * 1.15 };
+    }).filter(Boolean);
   }
 
   /* ---------- Le bon nombre de formes ---------- */
-  function niveauDe(I, niveau) {
-    const N = NIVEAUX[niveau] ?? NIVEAUX.moyen; let K = N.vise - (N.traits >> 1), mieux = null;
-    for (let essai = 0, avant = -1; essai < 6; essai++) {
-      const p = empile(I, Math.max(1, Math.min(I.k, Math.round(K))), N.traits, mieux?.petits), e = Math.abs(p.total - N.vise);
-      if (!mieux || e < Math.abs(mieux.total - N.vise)) mieux = p;
-      if (e <= N.vise * .07 || K >= I.k && p.total < N.vise || p.total <= avant && p.total < N.vise) break;
+  function viser(I, vise, traits) {
+    let K = vise - (traits >> 1), mieux = null; const k = Math.min(I.k, I.utiles ?? I.k);
+    for (let essai = 0, avant = -1; essai < (I.cadre ? 3 : 6); essai++) {
+      const p = empile(I, Math.max(1, Math.min(k, Math.round(K))), traits, mieux?.petits), e = Math.abs(p.total - vise);
+      if (!mieux || e < Math.abs(mieux.total - vise)) mieux = p;
+      if (e <= vise * .07 || K >= k && p.total < vise || p.total <= avant && p.total < vise && !I.cadre) break;
       avant = p.total;      // une image toute simple n'a pas plus de formes à donner
-      K += (N.vise - p.total) * 1.1;
+      K += (vise - p.total) * 1.1;
     }
-    return { el: mieux.dessine().slice(0, N.max), w: +(I.W * I.u).toFixed(1), h: +(I.H * I.u).toFixed(1) };
+    return mieux;
+  }
+  // Où va, dans le modèle entier, le carré 100×100 d'un gros plan.
+  function versLeTout(I, { z, W, H, u }) { const k = Math.max(z.w, z.h) / I.grand; return { k, x: (100 - I.W * I.u) / 2 + z.x / I.grand * 100 - (100 - W * u) / 2 * k, y: (100 - I.H * I.u) / 2 + z.y / I.grand * 100 - (100 - H * u) / 2 * k }; }
+  function niveauDe(I, niveau) {
+    const N = NIVEAUX[niveau] ?? NIVEAUX.moyen, tout = viser(I, N.vise, N.traits), el = tout.dessine().slice(0, N.max), { W, H, n } = I;
+    for (const J of (I.zones ?? []).slice(0, N.zones)) el.push(...(N.oeil >= 16 ? J.fin : viser(J, N.oeil, N.oeil >> 2)).dessine(versLeTout(I, J)));
+    // Un trait qui longe le bord d'une forme n'apporte rien.
+    const bord = I.visage?.length ? distance(Uint8Array.from({ length: n }, (_, i) => voisins(i, W, n).some(j => tout.A[j] !== tout.A[i]) ? 1 : 0), W, H) : null, longe = (t, J) => { const k = J.z.w / J.W * COTE / I.grand, x = J.z.x / I.grand * COTE, y = J.z.y / I.grand * COTE; let m = 0; for (const [a, b] of t.ligne) if (bord[Math.min(H - 1, y + b * k | 0) * W + Math.min(W - 1, x + a * k | 0)] < 9) m++; return m > .4 * t.ligne.length || I.zones.some(Z => { const { z, W: w, H: h, fin } = Z, D = Z.D ??= distance(fin.pris, w, h); let m = 0; for (const [a, b] of t.ligne) { const X = ((J.z.x + a * J.z.w / J.W - z.x) * w / z.w) | 0, Y = ((J.z.y + b * J.z.h / J.H - z.y) * h / z.h) | 0; if (X >= 0 && Y >= 0 && X < w && Y < h && D[Y * w + X] < 80) m++; } return m > .5 * t.ligne.length; }); };
+    for (const J of I.visage ?? []) { const v = versLeTout(I, J); for (const t of J.petits.filter(t => !longe(t, J)).slice(0, N.traits)) { const p = t.p.map(([x, y]) => [x * J.u + (100 - J.W * J.u) / 2, y * J.u + (100 - J.H * J.u) / 2]); if (t.rond) ajoute(el, t.c, p, v); else trait(el, t.c, p, t.w * J.u, v); } }
+    return { el, w: +(I.W * I.u).toFixed(1), h: +(I.H * I.u).toFixed(1) };
   }
   const formes = (img, { niveau = 'moyen' } = {}) => niveauDe(prepare(img), niveau);
 
@@ -423,7 +512,7 @@
   }
 
   /* ---------- La fenêtre ---------- */
-  const moi = typeof document !== 'undefined' ? document.currentScript : null, MAX = 1024;
+  const moi = typeof document !== 'undefined' ? document.currentScript : null, MAX = 1600;      // un œil doit y garder une centaine de pixels
   // Calcule les trois niveaux et les rend l'un après l'autre : reçoit(niveau, resultat). Rend de quoi arrêter.
   function calcule(img, recoit, rate) {
     let w = null, url = '', arrete = false;
@@ -451,7 +540,7 @@
       const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height); return { c, pixels: g.getImageData(0, 0, c.width, c.height) };
     } finally { URL.revokeObjectURL(url); img.src = ''; }
   }
-  const dessin = ({ el, w, h }) => `<svg viewBox="${(100 - w) / 2} ${(100 - h) / 2} ${w} ${h}" role="img" aria-label="Aperçu en formes">${el.map(e => `<path d="${e.d}" fill="${e.f}"/>`).join('')}</svg>`;
+  const dessin = ({ el, w, h }) => `<svg viewBox="${(100 - w) / 2} ${(100 - h) / 2} ${w} ${h}" role="img" aria-label="Aperçu en formes">${el.map(e => e.f ? `<path d="${e.d}" fill="${e.f}"/>` : `<path d="${e.d}" fill="none" stroke="${e.c}" stroke-width="${e.w}" stroke-linecap="round"/>`).join('')}</svg>`;
 
   function ouvrir({ fini, annule } = {}) {
     const D = document.createElement('dialog'), $ = s => D.querySelector(s); D.className = 'imp'; D.setAttribute('aria-labelledby', 'impTitre');
@@ -496,7 +585,7 @@
     $('.imp-nom input').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
     $('.imp-oui').onclick = () => {
       const { el } = R[niveau], name = $('.imp-nom input').value.trim() || 'Mon image';
-      ferme(() => fini?.({ id: 'import-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, niveau: 4, importe: true, el, strokes: el.map(e => e.d), ink: el.map(e => e.f) }));
+      ferme(() => fini?.({ id: 'import-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, niveau: 4, importe: true, v: 2, el, strokes: el.map(e => e.d), ink: el.map(e => e.f || e.c) }));
     };
     D.addEventListener('cancel', e => { if (e.target !== D) return; e.preventDefault(); ferme(annule); });      // le sélecteur de fichiers envoie aussi « cancel »
     mot(PRIVE); document.body.append(D); D.tabIndex = -1; D.showModal(); D.focus({ preventScroll: true }); return D;

@@ -54,18 +54,18 @@
   }
 
   /* ---------- Images ---------- */
-  const trait = e => e.f ? CONTOUR : e.w || TRAIT;
+  const trait = (e, m) => e.f ? m.v === 2 ? .3 : CONTOUR : e.w || TRAIT;      // les petits détails d'une image importée ne grossissent pas
   // Un modèle est découpé aux ciseaux : un bord de papier blanc autour. Un tableau Expert remplit son cadre.
   function illustre(c, m) {
     const g = c.getContext('2d'), plein = m.niveau > 3 && !m.importe, a = plein ? 2.6 : -4, k = c.width / (100 - 2 * a), p = m.el.map(e => new Path2D(e.d));
     g.setTransform(k, 0, 0, k, -a * k, -a * k); g.lineCap = g.lineJoin = 'round';
-    if (!plein) { g.strokeStyle = '#fff'; m.el.forEach((e, i) => { g.lineWidth = trait(e) + 5.5; g.stroke(p[i]); }); }
-    m.el.forEach((e, i) => { g.fillStyle = g.strokeStyle = e.f || e.c; g.lineWidth = trait(e); if (e.f) g.fill(p[i]); g.stroke(p[i]); });
+    if (!plein) { g.strokeStyle = '#fff'; m.el.forEach((e, i) => { g.lineWidth = trait(e, m) + 5.5; g.stroke(p[i]); }); }
+    m.el.forEach((e, i) => { g.fillStyle = g.strokeStyle = e.f || e.c; g.lineWidth = trait(e, m); if (e.f) g.fill(p[i]); g.stroke(p[i]); });
   }
   // La même image en SVG, pour la vedette : les formes s'y posent une à une, comme dans le jeu.
   function anime(m) {
     const n = m.el.length, pas = Math.min(.26, 2 / n), t = i => `style="--d:${(.35 + i * pas).toFixed(2)}s"`;
-    return `<svg class="acc-image" viewBox="-4 -4 108 108" aria-hidden="true"><g stroke="#fff">${m.el.map((e, i) => `<path d="${esc(e.d)}" stroke-width="${trait(e) + 5.5}" ${t(i)}/>`).join('')}</g>${m.el.map((e, i) => `<path d="${esc(e.d)}" stroke="${esc(e.f || e.c)}" stroke-width="${trait(e)}"${e.f ? ` fill="${esc(e.f)}"` : ''} ${t(i)}/>`).join('')}</svg>`;
+    return `<svg class="acc-image" viewBox="-4 -4 108 108" aria-hidden="true"><g stroke="#fff">${m.el.map((e, i) => `<path d="${esc(e.d)}" stroke-width="${trait(e, m) + 5.5}" ${t(i)}/>`).join('')}</g>${m.el.map((e, i) => `<path d="${esc(e.d)}" stroke="${esc(e.f || e.c)}" stroke-width="${trait(e, m)}"${e.f ? ` fill="${esc(e.f)}"` : ''} ${t(i)}/>`).join('')}</svg>`;
   }
   const ETOILE = on => `<svg class="star${on ? ' on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/></svg>`;
   const etoiles = n => [1, 2, 3].map(i => ETOILE(i <= n)).join('');

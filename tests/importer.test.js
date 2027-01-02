@@ -23,7 +23,7 @@ async function page(opts) {
       for (const x of [410, 590]) { o(x, 290, 52, 58, '#fff', 1); o(x, 295, 24, 30, '#2a7a3a'); o(x, 295, 12, 16, '#101010'); }
       g.beginPath(); g.arc(500, 360, 80, .35, 2.8); g.stroke(); return c;
     };
-    window.peint = (r, w = 400) => { const c = document.createElement('canvas'), g = c.getContext('2d'), k = w / r.w; c.width = w; c.height = Math.round(r.h * k); g.fillStyle = '#f0f'; g.fillRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, -(100 - r.w) / 2 * k, -(100 - r.h) / 2 * k); for (const e of r.el) { g.fillStyle = e.f; g.fill(new Path2D(e.d)); } return c; };
+    window.peint = (r, w = 400) => { const c = document.createElement('canvas'), g = c.getContext('2d'), k = w / r.w; c.width = w; c.height = Math.round(r.h * k); g.fillStyle = '#f0f'; g.fillRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, -(100 - r.w) / 2 * k, -(100 - r.h) / 2 * k); g.lineCap = 'round'; for (const e of r.el) { g.fillStyle = g.strokeStyle = e.f || e.c; g.lineWidth = e.w; if (e.f) g.fill(new Path2D(e.d)); else g.stroke(new Path2D(e.d)); } return c; };
     window.lit = c => c.getContext('2d').getImageData(0, 0, c.width, c.height);
   });
   return p;
@@ -52,7 +52,7 @@ test('très petite et très allongée', () => {
 test('une image riche : les trois niveaux ont le nombre de formes promis, et le même résultat à chaque fois', () => {
   let s = 7; const a = () => (s = s * 16807 % 2147483647) / 2147483647, T = Array.from({ length: 170 }, () => [a() * 600, a() * 450, 14 + a() * 26, [a() * 255, a() * 255, a() * 255]]);
   const img = pixels(600, 450, (x, y) => { let c = [120 + x / 12, 160, 230 - y / 8]; for (const t of T) if (rond(x, y, t[0], t[1], t[2])) c = t[3]; return c.map(v => v + (a() - .5) * 14); });
-  for (const n of ['simple', 'moyen', 'fin']) { const k = nb(img, n); assert.ok(k >= NIVEAUX[n].min && k <= NIVEAUX[n].max, n + ' : ' + k); }
+  for (const n of ['simple', 'moyen', 'fin']) { const k = nb(img, n); assert.ok(k >= NIVEAUX[n].min && k <= NIVEAUX[n].tout, n + ' : ' + k); }
   assert.deepEqual(formes(img), formes(img));
 });
 test('un dessin animé : ressemblant, sans trou, sans labyrinthe de contours, et chaque forme se suit au doigt', async () => {
@@ -60,11 +60,25 @@ test('un dessin animé : ressemblant, sans trou, sans labyrinthe de contours, et
     const src = perso(), r = Importer.formes(lit(src), { niveau: 'moyen' }), c = peint(r), ref = document.createElement('canvas'); ref.width = c.width; ref.height = c.height; ref.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
     const A = lit(c).data, B = lit(ref).data; let ecart = 0, trous = 0; for (let i = 0; i < A.length; i += 4) { ecart += Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]); if (A[i] > 225 && A[i + 1] < 40 && A[i + 2] > 225) trous++; }
     const g = c.getContext('2d'), en = (x, y) => [...g.getImageData(x * .4, y * .4, 1, 1).data].slice(0, 3), q = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    return { n: r.el.length, ecart: ecart / A.length * 4 / 3, trous, pupille: en(410, 295), iris: en(428, 295), blanc: en(450, 290), bouche: en(500, 440), formes: r.el.map(e => { q.setAttribute('d', e.d); const b = q.getBBox(); return { f: e.f, m: e.d.match(/M/g).length, z: e.d.at(-1), l: q.getTotalLength(), b: [b.x, b.y, b.x + b.width, b.y + b.height] }; }) };
+    return { n: r.el.length, ecart: ecart / A.length * 4 / 3, trous, pupille: en(410, 295), iris: en(428, 295), blanc: en(450, 290), bouche: en(500, 440), formes: r.el.map(e => { q.setAttribute('d', e.d); const b = q.getBBox(); return { f: e.f || e.c, w: e.w, m: e.d.match(/M/g).length, z: e.d.at(-1), l: q.getTotalLength(), b: [b.x, b.y, b.x + b.width, b.y + b.height] }; }) };
   });
   assert.ok(r.n >= 10 && r.n <= 22, r.n); assert.ok(r.ecart < 12, 'écart moyen ' + r.ecart); assert.equal(r.trous, 0);
   assert.ok(Math.max(...r.pupille) < 60, 'pupille ' + r.pupille); assert.ok(r.iris[1] > r.iris[0] + 30, 'iris ' + r.iris); assert.ok(Math.min(...r.blanc) > 220, 'blanc ' + r.blanc); assert.ok(Math.max(...r.bouche) < 60, 'bouche ' + r.bouche);
-  for (const e of r.formes) { assert.match(e.f, /^#[0-9a-f]{6}$/); assert.equal(e.m, 1); assert.equal(e.z, 'Z'); assert.ok(e.l >= 7, e.l); assert.ok(e.b[0] >= -.3 && e.b[1] >= -.3 && e.b[2] <= 100.3 && e.b[3] <= 100.3, e.b); if (parseInt(e.f.slice(1, 3), 16) < 50 && parseInt(e.f.slice(3, 5), 16) < 50) assert.ok(e.l < 60, 'contour noir de ' + e.l); }
+  for (const e of r.formes) { assert.match(e.f, /^#[0-9a-f]{6}$/); assert.equal(e.m, 1); if (e.w) { assert.ok(e.w < 3 && e.l > .8); continue; } assert.equal(e.z, 'Z'); assert.ok(e.l >= 2, e.l); assert.ok(e.b[0] >= -.3 && e.b[1] >= -.3 && e.b[2] <= 100.3 && e.b[3] <= 100.3, e.b); if (parseInt(e.f.slice(1, 3), 16) < 50 && parseInt(e.f.slice(3, 5), 16) < 50) assert.ok(e.l < 60, 'contour noir de ' + e.l); }
+  await fini(p);
+});
+
+test('les yeux sont repris en gros plan : à chaque niveau, même petits dans l’image, blanc, iris, pupille et reflet sont à leur place', async () => {
+  const p = await page(), r = await p.evaluate(() => {
+    // Un personnage en pied : chaque œil ne fait que 4 % de la largeur.
+    const src = document.createElement('canvas'), g = src.getContext('2d'); src.width = src.height = 1400; g.fillStyle = '#705040'; g.fillRect(0, 0, 1400, 1400); const o = (x, y, a, b, f) => { g.beginPath(); g.ellipse(x, y, a, b, 0, 0, 7); g.fillStyle = f; g.fill(); };
+    o(700, 1150, 300, 420, '#5aa86a'); o(700, 480, 210, 230, '#203038'); o(700, 530, 170, 190, '#f3cdb4'); const yeux = [620, 780]; for (const x of yeux) { o(x, 520, 36, 32, '#1c0e16'); o(x, 525, 31, 27, '#f4f0ec'); o(x, 524, 19, 24, '#3c3ca8'); o(x, 527, 8, 11, '#120a2c'); o(x - 8, 512, 6, 6, '#ffffff'); }
+    return ['simple', 'moyen', 'fin'].map(niveau => { const r = Importer.formes(lit(src), { niveau }), c = peint(r, 1400).getContext('2d'), en = (x, y) => [...c.getImageData(x, y, 1, 1).data].slice(0, 3); return { niveau, yeux: yeux.map(x => ({ cil: en(x, 490), blanc: en(x - 25, 528), iris: en(x + 13, 530), pupille: en(x, 531), reflet: en(x - 8, 512), peau: en(x, 575) })) }; });
+  });
+  for (const { niveau, yeux } of r) for (const y of yeux) {
+    const dit = niveau + ' ' + JSON.stringify(y); assert.ok(Math.max(...y.cil) < 70, 'cil ' + dit); assert.ok(Math.min(...y.blanc) > 205, 'blanc ' + dit); assert.ok(y.iris[2] > y.iris[0] + 50, 'iris ' + dit); assert.ok(y.peau[0] > 225, 'peau ' + dit);
+    if (niveau !== 'simple') { assert.ok(Math.max(...y.pupille) < 90, 'pupille ' + dit); assert.ok(Math.min(...y.reflet) > 205, 'reflet ' + dit); }
+  }
   await fini(p);
 });
 
@@ -78,7 +92,7 @@ test('la fenêtre : choisir, changer de niveau, nommer, dessiner ; rien ne part 
   assert.ok(p.demandes.slice(avant).every(f => f === 'importer.js' || f.endsWith('woff2')), p.demandes.join());      // le Worker, et la police
   await p.tap('[data-niveau=simple]'); assert.equal(await p.getAttribute('[data-niveau=simple]', 'aria-pressed'), 'true'); const n = parseInt(await p.textContent('[data-niveau=simple] small')); assert.equal(await p.locator('.imp-apres path').count(), n);
   await p.fill('.imp-nom input', '  Léo <b> '); await p.tap('.imp-oui'); const m = await p.evaluate(() => rendu);
-  assert.match(m.id, /^import-\w{8,}$/); assert.equal(m.name, 'Léo <b>'); assert.equal(m.niveau, 4); assert.equal(m.importe, true); assert.equal(m.el.length, n); assert.deepEqual(m.strokes, m.el.map(e => e.d)); assert.deepEqual(m.ink, m.el.map(e => e.f)); assert.deepEqual(Object.keys(m).sort(), ['el', 'id', 'importe', 'ink', 'name', 'niveau', 'strokes']);
+  assert.match(m.id, /^import-\w{8,}$/); assert.equal(m.name, 'Léo <b>'); assert.equal(m.niveau, 4); assert.equal(m.importe, true); assert.equal(m.el.length, n); assert.deepEqual(m.strokes, m.el.map(e => e.d)); assert.deepEqual(m.ink, m.el.map(e => e.f || e.c)); assert.deepEqual(Object.keys(m).sort(), ['el', 'id', 'importe', 'ink', 'name', 'niveau', 'strokes', 'v']);
   assert.equal(await p.locator('dialog').count(), 0); await fini(p);
 });
 test('sans Worker, le calcul se fait dans la page', async () => {
@@ -88,7 +102,7 @@ test('sans Worker, le calcul se fait dans la page', async () => {
 test('une photo couchée par son étiquette EXIF est redressée, une grande image est réduite', async () => {
   const p = await page(), jpg = await fichier(p, 'image/jpeg', [3000, 2250]), exif = Buffer.from('ffe100224578696600004d4d002a00000008000101120003000000010006000000000000', 'hex');
   await ouvre(p); await p.setInputFiles('.imp-fichier', { name: 'a.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([jpg.subarray(0, 2), exif, jpg.subarray(2)]) }); await pret(p);
-  const [w, h] = await p.evaluate(() => { const c = document.querySelector('.imp-avant canvas'); return [c.width, c.height]; }); assert.deepEqual([w, h], [768, 1024]); assert.match(await p.getAttribute('.imp-apres svg', 'viewBox'), /^12\.5 0 75 100$/); await fini(p);
+  const [w, h] = await p.evaluate(() => { const c = document.querySelector('.imp-avant canvas'); return [c.width, c.height]; }); assert.deepEqual([w, h], [1200, 1600]); assert.match(await p.getAttribute('.imp-apres svg', 'viewBox'), /^12\.5 0 75 100$/); await fini(p);
 });
 test('un mauvais fichier est dit clairement, et on peut recommencer ou annuler', async () => {
   const p = await page(); await ouvre(p); const mot = () => p.textContent('.imp-mot');

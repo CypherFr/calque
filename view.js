@@ -2,7 +2,7 @@
 // La vue v = { k, x, y } est en px CSS relatifs à la scène : écran = page * k + (x, y).
 // calc (géométrie) et noyau (machine à états) ne touchent pas au DOM ; create les branche sur la scène.
 (function (root) {
-  const MIN = 0.5, MAX = 12;       // zoom permis, par rapport à l'accueil
+  const MIN = 0.5, MAX = 24;       // zoom permis, par rapport à l'accueil
   const TOT = 250, COURT = 12;     // un 2e doigt posé avant TOT ms, ou sur un trait de moins de COURT px, lance le zoom
   const JEU = 3, BREF = 400;       // px ignorés avant de bouger la vue ; durée maximale d'un toucher bref (ms)
   const PAUME = 2000;              // après le stylet, un doigt seul ne dessine pas (ms)
@@ -193,10 +193,13 @@
       },
       // Fait voir un rectangle de la page, en bougeant le moins possible.
       montre(rect, marge) { if (api.occupe) return; fixer(); const w = calc.montre(v, rect, c, marge); if (w !== v) aller(w, true, 350); return { ...w }; },
+      // Met le point de page p au milieu de la zone libre, à l'échelle k.
+      centre(p, k) { if (api.occupe) return; fixer(); const w = calc.ancre(p, k, c.cx, c.cy, c); aller(w, true, 450); return { ...w }; },
       reset(anime) {
         if (api.occupe) api.interrompre();
         fixer(); if (!calc.chez(v, c)) aller({ ...c.home }, anime);
       },
+      get but() { return { ...(anim?.but || v) }; },      // la vue où l'on va
       zoomAt(f, x = c.cx, y = c.cy) {
         if (api.occupe) api.interrompre();
         fixer(); dit(calc.ancre(calc.page(v, x, y), v.k * f, x, y, c), false);
@@ -285,9 +288,10 @@
     return {
       setHome(rect, insets, anime) { boite = mesure(); calmer(); n.setHome(rect, boite.w, boite.h, insets, anime); },
       montre(rect, marge) { calmer(); return n.montre(rect, marge) || n.v; },
+      centre(p, k) { calmer(); return n.centre(p, k) || n.v; },
       reset(anime) { calmer(); n.reset(anime); },
       zoomAt(f, x, y) { calmer(); n.zoomAt(f, x, y); },
-      get v() { return n.v; }, get zoom() { return n.zoom; }, get home() { return n.home; },
+      get v() { return n.v; }, get but() { return n.but; }, get zoom() { return n.zoom; }, get home() { return n.home; },
       destroy() { n.oublier(); clearTimeout(minuteur); n.interrompre(); cadreur.disconnect(); fin.abort(); }
     };
   }

@@ -118,9 +118,9 @@ test('trait refusé : ni move ni end, mais deux doigts zooment', () => {
   const b = banc({ refuse: true }); b.down(1, 100, 100).move(1, 150, 100).up(1, 150, 100); assert.equal(b.fin(), 'start');
   zoom(b, 2); assert.equal(b.fin(), 'start'); assert.ok(b.n.zoom > 1.9);
 });
-test('bornes : 0,5× à 12×, et la feuille ne se perd pas', () => {
-  const b = banc(); b.n.zoomAt(100, 10, 10); assert.ok(Math.abs(b.n.zoom - 12) < 1e-9); b.n.zoomAt(1e-4); assert.ok(Math.abs(b.n.zoom - 0.5) < 1e-9);
-  for (const f of [0.5, 1, 4, 12]) for (const s of [-1, 1]) {
+test('bornes : 0,5× à 24×, et la feuille ne se perd pas', () => {
+  const b = banc(); b.n.zoomAt(100, 10, 10); assert.ok(Math.abs(b.n.zoom - 24) < 1e-9); b.n.zoomAt(1e-4); assert.ok(Math.abs(b.n.zoom - 0.5) < 1e-9);
+  for (const f of [0.5, 1, 4, 24]) for (const s of [-1, 1]) {
     b.n.reset(); b.n.zoomAt(f); b.n.pas(s * 1e5, s * 1e5, 1, 0, 0); const p = b.page(200, 350);
     assert.ok(p.x >= -1e-6 && p.x <= 1000 + 1e-6 && p.y > -130 && p.y < 1630, JSON.stringify(p));
   }
@@ -162,7 +162,7 @@ test('gestes au hasard : chaque trait est terminé une fois, chaque mouvement au
       if (a < 3) { const k = j + 1, type = ['touch', 'touch', 'touch', 'pen', 'mouse'][r(5)]; bas.set(k, type); b.down(k, x, y, type); }
       else if (a === 9) [() => b.n.setHome(RECT, 300 + r(600), 300 + r(600), {}), () => b.n.reset(true), () => b.n.zoomAt(2, x, y), () => b.images()][r(4)]();
       else if (id) { const type = bas.get(id); if (a < 6) b.move(id, x, y, type); else { bas.delete(id); (a < 8 ? b.up : b.cancel)(id, x, y, type); } }
-      assert.ok(Object.values(b.n.v).every(Number.isFinite)); assert.ok(b.n.zoom > 0.4999 && b.n.zoom < 12.0001);
+      assert.ok(Object.values(b.n.v).every(Number.isFinite)); assert.ok(b.n.zoom > 0.4999 && b.n.zoom < 24.0001);
     }
     for (const [id, type] of bas) b.up(id, 1, 1, type);
     b.images(); assert.ok(b.n.vide); assert.equal(b.vues.at(-1).moving, false);

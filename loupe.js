@@ -1,7 +1,7 @@
 // La loupe : un disque, dans un coin de la feuille, qui montre ce que le doigt cache. Ne connaît ni le dessin ni les gestes.
 // Les positions sont en px CSS relatifs à la scène.
 (function (root) {
-  const ZOOM = 2, BORD = 10, SEUIL = 10;      // grossissement ; marge ; déplacement du doigt avant de paraître (px)
+  const ZOOM = 2, BORD = 10;      // grossissement ; marge (px)
 
   // De quel côté se mettre ? On ne bouge que si le doigt approche du disque : pas d'aller-retour entre deux zones éloignées.
   // z : { w, h, d, top, left, right } (scène, diamètre, place prise par le HUD).
@@ -15,7 +15,7 @@
   function create(stage) {
     const el = document.createElement('div'), cv = el.appendChild(document.createElement('canvas')), g = cv.getContext('2d');
     el.id = 'loupe'; el.setAttribute('aria-hidden', 'true'); stage.append(el);
-    let z, p, depart, peindre, paru, ici = 'gauche', raf = 0, bulle = null;
+    let z, p, peindre, ici = 'gauche', raf = 0, bulle = null;
 
     function place() {
       ici = cote(ici, p, z);
@@ -34,19 +34,16 @@
       g.fillStyle = point.c || '#fff'; g.beginPath(); g.arc(0, 0, 3.2, 0, 7); g.fill();
     }
     return {
-      // f(g, p, n, zoom) peint le contenu du canvas de n px de côté, centré sur p, et rend { c, rayon }. vue() est appelé quand elle paraît.
+      // Paraît dès que le doigt se pose : c'est là qu'on vise. f(g, p, n, zoom) peint le contenu du canvas de n px de côté, centré sur p, et rend { c, rayon }.
       start(point, insets, f, vue) {
-        const w = stage.clientWidth, h = stage.clientHeight, d = Math.min(w, h) < 420 ? 110 : 150, n = Math.round(d * Math.min(3, devicePixelRatio || 1));
+        const w = stage.clientWidth, h = stage.clientHeight, d = Math.min(w, h) < 420 ? 121 : 165, n = Math.round(d * Math.min(3, devicePixelRatio || 1));
         z = { w, h, d, top: insets.top + BORD, left: Math.max(insets.left, BORD), right: Math.max(insets.right, BORD) };
         if (cv.width !== n || cv.height !== n) { cv.width = cv.height = n; el.style.width = el.style.height = d + 'px'; }
-        p = depart = point; peindre = f; paru = vue; ici = 'gauche'; place();
+        p = point; peindre = f; ici = 'gauche'; place(); raf ||= requestAnimationFrame(image); vue?.();
       },
       move(point) {
         if (!p) return;
-        p = point;
-        if (depart && Math.hypot(p.x - depart.x, p.y - depart.y) < SEUIL) return;
-        if (depart) { depart = null; paru?.(); }
-        raf ||= requestAnimationFrame(image);
+        p = point; raf ||= requestAnimationFrame(image);
       },
       end() { p = null; cancelAnimationFrame(raf); raf = 0; el.classList.remove('on'); },
       // Une petite explication en bas de la feuille, quelques secondes. insets : la place prise par le HUD.
